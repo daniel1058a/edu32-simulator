@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CODE_END,
   CODE_START,
+  CONTROL_BY_MNEMONIC,
   DATA_END,
   DATA_START,
   IMM18_MAX,
@@ -19,6 +20,7 @@ import {
   STACK_BASE,
   STACK_LIMIT,
   WORD_SIZE,
+  controlSignalsFor,
   decode,
   encodeI,
   encodeJ,
@@ -128,6 +130,117 @@ describe('tabla de instrucciones', () => {
     expect(PSEUDO_INSTRUCTIONS.CLR.operands).toEqual(['rd']);
     expect(pseudoInstructionByMnemonic('li')?.mnemonic).toBe('LI');
     expect(pseudoInstructionByMnemonic('ADD')).toBeUndefined();
+  });
+});
+
+describe('señales de control (ISA.md §9)', () => {
+  const noSignals = {
+    RegWrite: false,
+    ALUSrc: false,
+    ALUOp: 'NONE',
+    MemRead: false,
+    MemWrite: false,
+    MemToReg: false,
+    Branch: false,
+    Jump: false,
+    FlagsWrite: false,
+  };
+
+  it('transcribe las clases ADD, ADDI, LW, SW, BEQ, JMP, CMP y HALT', () => {
+    expect(controlSignalsFor(INSTRUCTIONS.ADD)).toEqual({
+      ...noSignals,
+      RegWrite: true,
+      ALUOp: 'ADD',
+      FlagsWrite: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.ADDI)).toEqual({
+      ...noSignals,
+      RegWrite: true,
+      ALUSrc: true,
+      ALUOp: 'ADD',
+      FlagsWrite: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.LW)).toEqual({
+      ...noSignals,
+      RegWrite: true,
+      ALUSrc: true,
+      ALUOp: 'ADD',
+      MemRead: true,
+      MemToReg: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.SW)).toEqual({
+      ...noSignals,
+      ALUSrc: true,
+      ALUOp: 'ADD',
+      MemWrite: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.BEQ)).toEqual({
+      ...noSignals,
+      Branch: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.JMP)).toEqual({
+      ...noSignals,
+      Jump: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.CMP)).toEqual({
+      ...noSignals,
+      ALUOp: 'SUB',
+      FlagsWrite: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.HALT)).toEqual(noSignals);
+  });
+
+  it('define señales para las 36 instrucciones', () => {
+    expect(CONTROL_BY_MNEMONIC.size).toBe(36);
+
+    for (const spec of INSTRUCTION_LIST) {
+      const signals = CONTROL_BY_MNEMONIC.get(spec.mnemonic);
+      expect(signals).toBeDefined();
+      expect(controlSignalsFor(spec)).toEqual(signals);
+      expect(typeof signals?.ALUOp).toBe('string');
+      expect(signals?.ALUOp.length).toBeGreaterThan(0);
+      for (const key of [
+        'RegWrite',
+        'ALUSrc',
+        'MemRead',
+        'MemWrite',
+        'MemToReg',
+        'Branch',
+        'Jump',
+        'FlagsWrite',
+      ] as const) {
+        expect(typeof signals?.[key]).toBe('boolean');
+      }
+    }
+  });
+
+  it('mantiene FlagsWrite coherente con los flags de la tabla', () => {
+    for (const spec of INSTRUCTION_LIST) {
+      expect(controlSignalsFor(spec).FlagsWrite).toBe(spec.flags.length > 0);
+    }
+  });
+
+  it('marca los accesos de pila de PUSH, POP, CALL y RET', () => {
+    expect(controlSignalsFor(INSTRUCTIONS.PUSH)).toEqual({
+      ...noSignals,
+      MemWrite: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.POP)).toEqual({
+      ...noSignals,
+      RegWrite: true,
+      MemRead: true,
+      MemToReg: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.CALL)).toEqual({
+      ...noSignals,
+      MemWrite: true,
+      Jump: true,
+    });
+    expect(controlSignalsFor(INSTRUCTIONS.RET)).toEqual({
+      ...noSignals,
+      MemRead: true,
+      Jump: true,
+    });
   });
 });
 

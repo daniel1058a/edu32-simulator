@@ -90,6 +90,23 @@ export interface InstructionSpec {
   readonly description: string;
 }
 
+/**
+ * Señales de control generadas por DECODE (docs/ISA.md §9).
+ * `ALUOp` usa el nombre canónico de la operación; `NONE` indica que la ALU
+ * no participa en la instrucción.
+ */
+export interface ControlSignals {
+  RegWrite: boolean;
+  ALUSrc: boolean;
+  ALUOp: string;
+  MemRead: boolean;
+  MemWrite: boolean;
+  MemToReg: boolean;
+  Branch: boolean;
+  Jump: boolean;
+  FlagsWrite: boolean;
+}
+
 const RD: OperandSpec = { kind: 'rd' };
 const RS1: OperandSpec = { kind: 'rs1' };
 const RS2: OperandSpec = { kind: 'rs2' };
@@ -461,6 +478,134 @@ export function instructionByMnemonic(
   mnemonic: string,
 ): InstructionSpec | undefined {
   return INSTRUCTION_BY_MNEMONIC.get(mnemonic.toUpperCase());
+}
+
+const NO_CONTROL: ControlSignals = {
+  RegWrite: false,
+  ALUSrc: false,
+  ALUOp: 'NONE',
+  MemRead: false,
+  MemWrite: false,
+  MemToReg: false,
+  Branch: false,
+  Jump: false,
+  FlagsWrite: false,
+};
+
+function withControl(overrides: Partial<ControlSignals>): ControlSignals {
+  return { ...NO_CONTROL, ...overrides };
+}
+
+/**
+ * Señales de control por mnemónico, transcritas de docs/ISA.md §9.
+ *
+ * `ALUOp` contiene la operación concreta que debe ejecutar la ALU
+ * (`op` en la tabla normativa). Las instrucciones que no usan la ALU
+ * llevan `NONE`.
+ */
+export const CONTROL_BY_MNEMONIC: ReadonlyMap<string, ControlSignals> = new Map(
+  [
+    ['ADD', withControl({ RegWrite: true, ALUOp: 'ADD', FlagsWrite: true })],
+    ['SUB', withControl({ RegWrite: true, ALUOp: 'SUB', FlagsWrite: true })],
+    ['MUL', withControl({ RegWrite: true, ALUOp: 'MUL', FlagsWrite: true })],
+    ['DIV', withControl({ RegWrite: true, ALUOp: 'DIV' })],
+    ['MOD', withControl({ RegWrite: true, ALUOp: 'MOD' })],
+    ['AND', withControl({ RegWrite: true, ALUOp: 'AND', FlagsWrite: true })],
+    ['OR', withControl({ RegWrite: true, ALUOp: 'OR', FlagsWrite: true })],
+    ['XOR', withControl({ RegWrite: true, ALUOp: 'XOR', FlagsWrite: true })],
+    ['NOT', withControl({ RegWrite: true, ALUOp: 'NOT', FlagsWrite: true })],
+    ['SHL', withControl({ RegWrite: true, ALUOp: 'SHL', FlagsWrite: true })],
+    ['SHR', withControl({ RegWrite: true, ALUOp: 'SHR', FlagsWrite: true })],
+    ['SAR', withControl({ RegWrite: true, ALUOp: 'SAR', FlagsWrite: true })],
+    ['CMP', withControl({ ALUOp: 'SUB', FlagsWrite: true })],
+    ['MOV', withControl({ RegWrite: true, ALUOp: 'MOV' })],
+    [
+      'ADDI',
+      withControl({
+        RegWrite: true,
+        ALUSrc: true,
+        ALUOp: 'ADD',
+        FlagsWrite: true,
+      }),
+    ],
+    [
+      'ANDI',
+      withControl({
+        RegWrite: true,
+        ALUSrc: true,
+        ALUOp: 'AND',
+        FlagsWrite: true,
+      }),
+    ],
+    [
+      'ORI',
+      withControl({
+        RegWrite: true,
+        ALUSrc: true,
+        ALUOp: 'OR',
+        FlagsWrite: true,
+      }),
+    ],
+    [
+      'SHLI',
+      withControl({
+        RegWrite: true,
+        ALUSrc: true,
+        ALUOp: 'SHL',
+        FlagsWrite: true,
+      }),
+    ],
+    [
+      'SHRI',
+      withControl({
+        RegWrite: true,
+        ALUSrc: true,
+        ALUOp: 'SHR',
+        FlagsWrite: true,
+      }),
+    ],
+    [
+      'CMPI',
+      withControl({ ALUSrc: true, ALUOp: 'SUB', FlagsWrite: true }),
+    ],
+    ['LUI', withControl({ RegWrite: true, ALUSrc: true, ALUOp: 'LUI' })],
+    [
+      'LW',
+      withControl({
+        RegWrite: true,
+        ALUSrc: true,
+        ALUOp: 'ADD',
+        MemRead: true,
+        MemToReg: true,
+      }),
+    ],
+    [
+      'SW',
+      withControl({ ALUSrc: true, ALUOp: 'ADD', MemWrite: true }),
+    ],
+    ['PUSH', withControl({ MemWrite: true })],
+    ['POP', withControl({ RegWrite: true, MemRead: true, MemToReg: true })],
+    ['JMP', withControl({ Jump: true })],
+    ['CALL', withControl({ MemWrite: true, Jump: true })],
+    ['RET', withControl({ MemRead: true, Jump: true })],
+    ['BEQ', withControl({ Branch: true })],
+    ['BNE', withControl({ Branch: true })],
+    ['BLT', withControl({ Branch: true })],
+    ['BGE', withControl({ Branch: true })],
+    ['BGT', withControl({ Branch: true })],
+    ['BLE', withControl({ Branch: true })],
+    ['NOP', withControl({})],
+    ['HALT', withControl({})],
+  ] as const,
+);
+
+/**
+ * Devuelve las señales de control de una instrucción real.
+ * Si el mnemónico no está en la tabla (caso imposible para specs de
+ * `INSTRUCTIONS`), devuelve todas las señales desactivadas.
+ */
+export function controlSignalsFor(spec: InstructionSpec): ControlSignals {
+  return { ...(CONTROL_BY_MNEMONIC.get(spec.mnemonic) ?? NO_CONTROL) };
 }
 
 /** Operando de una pseudoinstrucción. */
