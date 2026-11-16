@@ -34,6 +34,7 @@ export interface CpuState {
   source: string;
   assembleResult: Program | AssemblerError[] | null;
   cpuSnapshot: ReturnType<Cpu['stepMicro']>['snapshot'] | Cpu['snapshot'];
+  ramWords: number[];
   datapath: DatapathState;
   lastEvent: MicroStepEvent | null;
   errors: string[];
@@ -66,8 +67,8 @@ type StateAction =
   | { type: 'setAnimations'; value: boolean }
   | { type: 'setAssembleResult'; result: Program | AssemblerError[] | null }
   | { type: 'setErrors'; errors: string[] }
-  | { type: 'applyEvent'; event: MicroStepEvent }
-  | { type: 'sync'; snapshot: Cpu['snapshot']; halted: boolean; running?: boolean }
+  | { type: 'applyEvent'; event: MicroStepEvent; ramWords: number[] }
+  | { type: 'sync'; snapshot: Cpu['snapshot']; halted: boolean; running?: boolean; ramWords: number[] }
   | { type: 'setRunning'; running: boolean }
   | { type: 'setHalted'; halted: boolean };
 
@@ -91,6 +92,10 @@ function initialDatapath(cpu: Cpu, binaryMode: boolean, animations: boolean): Da
     binaryMode,
     animations,
   };
+}
+
+function snapshotRam(cpu: Cpu): number[] {
+  return Array.from(cpu.memory.words);
 }
 
 function formatFault(error: unknown): string {
@@ -134,6 +139,7 @@ function reducer(state: CpuState, action: StateAction): CpuState {
         ...state,
         lastEvent: action.event,
         cpuSnapshot: action.event.snapshot,
+        ramWords: action.ramWords,
         datapath: microStepToDatapath(action.event, {
           binaryMode: state.binaryMode,
           animations: state.animations,
@@ -147,6 +153,7 @@ function reducer(state: CpuState, action: StateAction): CpuState {
       return {
         ...state,
         cpuSnapshot: snap,
+        ramWords: action.ramWords,
         halted: action.halted,
         running: action.halted ? false : running,
         datapath: {
@@ -185,6 +192,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
       source: '',
       assembleResult: null,
       cpuSnapshot: cpu.snapshot,
+      ramWords: snapshotRam(cpu),
       datapath: initialDatapath(cpu, false, true),
       lastEvent: null,
       errors: [],
@@ -220,7 +228,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
     }
     try {
       const event = cpu.stepMicro();
-      dispatch({ type: 'applyEvent', event });
+      dispatch({ type: 'applyEvent', event, ramWords: snapshotRam(cpu) });
       if (event.snapshot.halted) {
         runningRef.current = false;
         clearTimer();
@@ -255,7 +263,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
       }
       try {
         const event = cpuRef.current.stepMicro();
-        dispatch({ type: 'applyEvent', event });
+        dispatch({ type: 'applyEvent', event, ramWords: snapshotRam(cpuRef.current) });
         if (event.snapshot.halted) {
           runningRef.current = false;
           clearTimer();
@@ -322,6 +330,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           snapshot: cpuRef.current.snapshot,
           halted: cpuRef.current.halted,
           running: false,
+          ramWords: snapshotRam(cpuRef.current),
         });
         return result;
       },
@@ -339,7 +348,9 @@ export function CPUProvider({ children }: { children: ReactNode }) {
         try {
           const events = cpu.stepInstruction();
           const last = events[events.length - 1];
-          if (last) dispatch({ type: 'applyEvent', event: last });
+          if (last) {
+            dispatch({ type: 'applyEvent', event: last, ramWords: snapshotRam(cpu) });
+          }
         } catch (error) {
           dispatch({ type: 'setErrors', errors: [formatFault(error)] });
           dispatch({ type: 'setRunning', running: false });
@@ -356,6 +367,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           snapshot: cpuRef.current.snapshot,
           halted: cpuRef.current.halted,
           running: false,
+          ramWords: snapshotRam(cpuRef.current),
         });
       },
       clearRam() {
@@ -369,6 +381,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           snapshot: cpuRef.current.snapshot,
           halted: cpuRef.current.halted,
           running: false,
+          ramWords: snapshotRam(cpuRef.current),
         });
       },
       loadExample(name: string) {
@@ -395,6 +408,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           snapshot: cpuRef.current.snapshot,
           halted: cpuRef.current.halted,
           running: false,
+          ramWords: snapshotRam(cpuRef.current),
         });
       },
     }),
