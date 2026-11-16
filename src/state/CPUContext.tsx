@@ -13,6 +13,8 @@ import { microStepToDatapath } from '../adapters/microStepToDatapath';
 import { assemble, type AssemblerError, type Program } from '../core/assembler';
 import { Cpu, NO_ALU, type MicroStepEvent } from '../core/cpu';
 import { CpuFault } from '../core/fault';
+import type { PCB, ProcessState } from '../core/process';
+import { RoundRobinScheduler } from '../core/scheduler';
 import type { DatapathState } from '../types/datapath';
 
 import bucleContador from '../examples/bucle-contador.asm?raw';
@@ -38,6 +40,14 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
 /** Intervalo base del temporizador de ejecución (ms). */
 export const RUN_BASE_INTERVAL_MS = 1000;
 
+export interface SchedulerUiState {
+  processes: PCB[];
+  readyQueue: PCB[];
+  currentPid: number | null;
+  quantum: number;
+  gantt: Array<{ pid: number; nombre: string; estado: ProcessState }>;
+}
+
 export interface CpuState {
   source: string;
   assembleResult: Program | AssemblerError[] | null;
@@ -52,6 +62,7 @@ export interface CpuState {
   running: boolean;
   halted: boolean;
   flowPending: boolean;
+  scheduler: SchedulerUiState;
 }
 
 export interface CpuActions {
@@ -68,6 +79,10 @@ export interface CpuActions {
   clearRam: () => void;
   loadExample: (name: string) => void;
   onFlowEnd: () => void;
+  schedulerCreateFromExample: (name: string) => void;
+  schedulerSetQuantum: (q: number) => void;
+  schedulerStep: () => void;
+  schedulerTick: () => void;
 }
 
 type StateAction =
@@ -81,7 +96,8 @@ type StateAction =
   | { type: 'sync'; snapshot: Cpu['snapshot']; halted: boolean; running?: boolean; ramWords: number[] }
   | { type: 'setRunning'; running: boolean }
   | { type: 'setHalted'; halted: boolean }
-  | { type: 'setFlowPending'; flowPending: boolean };
+  | { type: 'setFlowPending'; flowPending: boolean }
+  | { type: 'setScheduler'; scheduler: SchedulerUiState };
 
 const CpuStateContext = createContext<CpuState | null>(null);
 const CpuActionsContext = createContext<CpuActions | null>(null);
@@ -194,6 +210,8 @@ function reducer(state: CpuState, action: StateAction): CpuState {
       return { ...state, halted: action.halted, running: action.halted ? false : state.running };
     case 'setFlowPending':
       return { ...state, flowPending: action.flowPending };
+    case 'setScheduler':
+      return { ...state, scheduler: action.scheduler };
     default:
       return state;
   }
@@ -201,8 +219,11 @@ function reducer(state: CpuState, action: StateAction): CpuState {
 
 export function CPUProvider({ children }: { children: ReactNode }) {
   const cpuRef = useRef(new Cpu());
+  const schedulerRef = useRef<RoundRobinScheduler | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const runningRef = useRef(false);
+
+
 
   const [state, dispatch] = useReducer(reducer, undefined, () => {
     const cpu = cpuRef.current;
@@ -220,6 +241,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
       running: false,
       halted: false,
       flowPending: false,
+      scheduler: { processes: [], readyQueue: [], currentPid: null, quantum: 3, gantt: [] },
     };
   });
 
@@ -326,13 +348,10 @@ export function CPUProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(result)) {
           dispatch({
             type: 'setErrors',
-            errors: result.map(
-              (e) => `Línea ${e.line} (${e.code}): ${e.message}`,
-            ),
+            errors: result.map((e) => `Línea ${e.line} (${e.code}): ${e.message}`),
           });
           return result;
         }
-
         cpuRef.current.loadProgram(result.words);
         dispatch({ type: 'setErrors', errors: [] });
         dispatch({
@@ -355,7 +374,6 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'setHalted', halted: true });
           return;
         }
-        // Ejecuta todos los micropasos de la instrucción; anima solo el último para evitar acumulación.
         try {
           const events = cpu.stepInstruction();
           const last = events[events.length - 1];
@@ -427,6 +445,60 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           running: false,
           ramWords: snapshotRam(cpuRef.current),
         });
+      },
+      schedulerCreateFromExample(name: string) {
+        pause();
+        const source = EXAMPLES[name];
+        if (!source) return;
+        const result = assemble(source);
+        if (Array.isArray(result)) return;
+        if (!schedulerRef.current) {
+          schedulerRef.current = new RoundRobinScheduler({ cpu: cpuRef.current, quantum: stateRef.current.scheduler.quantum || 3 });
+        }
+        const sched = schedulerRef.current;
+        const base = sched.allProcesses.length * 64;
+        const limite = Math.min(254, base + 63);
+        const pcb = sched.createProcess({ nombre: name, program: result.words, base, limite });
+        sched.admit(pcb.pid);
+        if (!sched.current) sched.admitAll();
+        const prev = stateRef.current.scheduler.gantt;
+        dispatch({ type: 'setScheduler', scheduler: { processes: sched.allProcesses, readyQueue: sched.readyList, currentPid: sched.current?.pid ?? null, quantum: sched.quantumValue, gantt: prev } });
+        dispatch({ type: 'sync', snapshot: cpuRef.current.snapshot, halted: cpuRef.current.halted, running: false, ramWords: snapshotRam(cpuRef.current) });
+      },
+      schedulerSetQuantum(q: number) {
+        if (!schedulerRef.current) {
+          schedulerRef.current = new RoundRobinScheduler({ cpu: cpuRef.current, quantum: q });
+        } else {
+          schedulerRef.current.setQuantum(q);
+        }
+        const sched = schedulerRef.current;
+        const prev = stateRef.current.scheduler.gantt;
+        dispatch({ type: 'setScheduler', scheduler: { processes: sched.allProcesses, readyQueue: sched.readyList, currentPid: sched.current?.pid ?? null, quantum: sched.quantumValue, gantt: prev } });
+      },
+      schedulerStep() {
+        pause();
+        const sched = schedulerRef.current;
+        if (!sched) return;
+        const events = sched.stepInstruction();
+        const lastMicro = [...events].reverse().find((e) => (e as any).kind !== 'CONTEXT_SWITCH') as MicroStepEvent | undefined;
+        if (lastMicro) {
+          const needsFlow = stateRef.current.animations;
+          dispatch({ type: 'applyEvent', event: lastMicro, ramWords: snapshotRam(cpuRef.current), flowPending: needsFlow });
+        } else {
+          dispatch({ type: 'sync', snapshot: cpuRef.current.snapshot, halted: cpuRef.current.halted, running: false, ramWords: snapshotRam(cpuRef.current) });
+        }
+        const current = sched.current;
+        const prev = stateRef.current.scheduler.gantt;
+        const gantt = current ? [...prev, { pid: current.pid, nombre: current.nombre, estado: current.estado }].slice(-100) : prev;
+        dispatch({ type: 'setScheduler', scheduler: { processes: sched.allProcesses, readyQueue: sched.readyList, currentPid: sched.current?.pid ?? null, quantum: sched.quantumValue, gantt } });
+      },
+      schedulerTick() {
+        const sched = schedulerRef.current;
+        if (!sched) return;
+        sched.tick();
+        const prev = stateRef.current.scheduler.gantt;
+        dispatch({ type: 'setScheduler', scheduler: { processes: sched.allProcesses, readyQueue: sched.readyList, currentPid: sched.current?.pid ?? null, quantum: sched.quantumValue, gantt: prev } });
+        dispatch({ type: 'sync', snapshot: cpuRef.current.snapshot, halted: cpuRef.current.halted, running: false, ramWords: snapshotRam(cpuRef.current) });
       },
     }),
     [clearTimer, pause, run, stepMicro, onFlowEnd],

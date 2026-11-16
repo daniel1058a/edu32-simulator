@@ -5,6 +5,7 @@ import ControlBar from './components/controls/ControlBar';
 import CodeEditor from './components/editor/CodeEditor';
 import StackPanel from './components/stack/StackPanel';
 import AluPanel from './components/alu-panel/AluPanel';
+import ProcessPanel from './components/processes/ProcessPanel';
 import { CPUProvider, EXAMPLES, useCPUActions, useCPUState } from './state/CPUContext';
 
 function TopBar() {
@@ -87,6 +88,18 @@ function Simulator() {
             />
           </div>
         </div>
+
+        <ProcessPanel
+          processes={state.scheduler.processes}
+          readyQueue={state.scheduler.readyQueue}
+          currentPid={state.scheduler.currentPid}
+          quantum={state.scheduler.quantum}
+          gantt={state.scheduler.gantt}
+          onCreateFromExample={actions.schedulerCreateFromExample}
+          onSetQuantum={actions.schedulerSetQuantum}
+          onTick={actions.schedulerTick}
+          onStep={actions.schedulerStep}
+        />
 
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
           <CodeEditor source={state.source} onChange={actions.setSource} errors={state.errors} />

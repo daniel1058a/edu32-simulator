@@ -1,39 +1,6 @@
 /**
  * Núcleo de la CPU: registros, ciclo de instrucción por micropasos (AGENTS.md §4) y
  * errores `CpuFault` (§3).
- *
- * Cada micropaso emite un `MicroStepEvent` que la UI anima; el adaptador
- * `src/adapters/microStepToDatapath.ts` lo convierte en `DatapathState`.
- *
- * Programas de micropasos por instrucción (F1 y F2 siempre; el resto se omite si no
- * aplica, como dicen §4 para NOP y los saltos):
- *
- * | Instrucción                          | Micropasos          |
- * |--------------------------------------|---------------------|
- * | NOP, HLT                             | F1 F2 D1            |
- * | NOT, NEG, INC, DEC                   | F1 F2 D1 E2 W1      |
- * | LDA / ALU inmediato                  | F1 F2 D1 E2 W1      |
- * | LDA / ALU directo o indirecto        | F1 F2 D1 E1 E2 W1   |
- * | CMP inmediato                        | F1 F2 D1 E2         |
- * | CMP directo o indirecto              | F1 F2 D1 E1 E2      |
- * | STA directo o indirecto              | F1 F2 D1 E1 W1      |
- * | JMP                                  | F1 F2 D1 W1         |
- * | JZ JNZ JN JC JV (si salta)           | F1 F2 D1 W1         |
- * | JZ JNZ JN JC JV (si no salta)        | F1 F2 D1            |
- * | CALL, RET, PUSH                      | F1 F2 D1 W1         |
- * | POP                                  | F1 F2 D1 E1 E2 W1   |
- *
- * Decisiones no especificadas en AGENTS.md:
- * - TODO(pregunta): el tipo `CpuSnapshot` del evento no está definido en §4/§5; se
- *   incluyen los registros y el texto simbólico del IR para que el adaptador pueda
- *   construir `DatapathState`.
- * - TODO(pregunta): el modo indirecto hace dos lecturas en E1 (el puntero y el dato).
- * - TODO(pregunta): la condición de los saltos se evalúa en D1 (con el SW vigente) para
- *   poder omitir W1 cuando el salto no se toma.
- * - TODO(pregunta): un bit `r` distinto de 0, o un modo no admitido por el opcode, se
- *   tratan como `INVALID_OPCODE`.
- * - TODO(pregunta): llamar a `stepMicro()`/`stepInstruction()` con la CPU detenida lanza
- *   un `Error` normal, porque §3 no define ningún `CpuFault` para ese caso.
  */
 
 import { alu, type AluOp } from './alu';
@@ -95,6 +62,7 @@ export interface CpuSnapshot {
 
 /** Evento emitido por cada micropaso. */
 export interface MicroStepEvent {
+  kind?: 'MICRO';
   phase: MicroPhase;
   id: MicroStepId;
   /** PC al empezar el micropaso. */
@@ -115,6 +83,19 @@ export interface MicroStepEvent {
   swAfter: SwFlags;
   snapshot: CpuSnapshot;
 }
+
+/** Evento de cambio de contexto emitido por el planificador. */
+export interface ContextSwitchCpuEvent {
+  kind: 'CONTEXT_SWITCH';
+  reason: string;
+  fromPid: number | null;
+  toPid: number | null;
+  snapshot: CpuSnapshot;
+  phase?: MicroPhase;
+  id?: MicroStepId;
+}
+
+export type CpuEvent = MicroStepEvent | ContextSwitchCpuEvent;
 
 /** Resultado de `run()`. */
 export interface CpuRunResult {
@@ -282,6 +263,7 @@ export class Cpu {
     }
 
     return {
+      kind: 'MICRO',
       phase: PHASE_OF[next],
       id: next,
       pcBefore,
@@ -405,7 +387,6 @@ export class Cpu {
     this.effectiveAddress = operand;
 
     if (mode === 'indirect') {
-      // Primera lectura: el puntero guardado en memoria.
       this.mdrValue = this.memory.read(operand);
       this.effectiveAddress = this.mdrValue;
       this.marValue = this.effectiveAddress;
@@ -422,7 +403,6 @@ export class Cpu {
       return;
     }
 
-    // Segunda lectura (modo indirecto) o única (modo directo): el dato.
     this.mdrValue = this.memory.read(this.effectiveAddress);
     this.operandB = this.mdrValue;
     this.aluInputA = this.accValue;
@@ -455,7 +435,6 @@ export class Cpu {
     if (this.decoded.mode === 'immediate') {
       wires.push('mux-to-alu-b');
     } else if (op !== 'NOT' && op !== 'NEG' && op !== 'INC' && op !== 'DEC' && op !== 'PASS') {
-      // Operando desde memoria/ruta de datos ya cargado en ALU B; para PASS (LDA/POP) también llega por datos.
       wires.push('data-to-alu-a');
     }
     this.activeWires = wires;
@@ -514,7 +493,6 @@ export class Cpu {
         return;
 
       default:
-        // LDA y las operaciones de ALU: el resultado va a ACC.
         this.accValue = this.aluResult;
         this.controlSignals = ['ACC_LOAD'];
         this.activeWires = ['alu-to-acc'];
@@ -524,7 +502,6 @@ export class Cpu {
 
   // ---- Apoyo ----
 
-  /** Micropasos que siguen a D1 para esta instrucción. */
   private scheduleFor(info: OpcodeInfo, mode: AddressingMode): MicroStepId[] {
     switch (info.mnemonic) {
       case 'NOP':
@@ -569,7 +546,6 @@ export class Cpu {
     }
   }
 
-  /** Aplica solo las banderas que la instrucción declara en la tabla de §3. */
   private applyFlags(computed: SwFlags): void {
     const next: SwFlags = { ...this.swValue };
     for (const flag of this.info.flags as readonly Flag[]) {
@@ -594,7 +570,6 @@ export class Cpu {
     return value;
   }
 
-  /** Lanza `STACK_UNDERFLOW` si la pila está vacía. */
   private assertStackNotEmpty(): void {
     if (this.spValue >= this.spInitial) {
       throw new CpuFault('STACK_UNDERFLOW', `Pila vacía (SP=${this.spValue})`);
