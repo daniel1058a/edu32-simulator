@@ -20,6 +20,7 @@
 import {
   MODE_LABEL,
   OPERAND_MASK,
+  WORD_BYTES,
   WORD_MASK,
   encode,
   opcodeInfo,
@@ -61,7 +62,7 @@ export interface Program {
 }
 
 /** Cada instrucción o directiva ocupa una palabra de 16 bits = 2 bytes. */
-export const BYTES_PER_WORD = 2;
+export const BYTES_PER_WORD = WORD_BYTES;
 /** Capacidad de la RAM (§3): 128 palabras, direcciones 0 a 254. */
 export const MAX_PROGRAM_WORDS = 128;
 /** Dirección inicial del programa. */

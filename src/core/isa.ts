@@ -22,6 +22,8 @@
 /** Bits de la palabra y de la instrucción (palabra = instrucción = 16 bits). */
 export const WORD_BITS = 16;
 export const INSTRUCTION_BITS = 16;
+/** Bytes de una palabra (el PC avanza +2). */
+export const WORD_BYTES = 2;
 
 /** Posición y máscara de cada campo dentro de la palabra. */
 export const OPCODE_SHIFT = 11;
@@ -33,6 +35,28 @@ export const WORD_MASK = 0xffff;
 
 /** Bandera de la palabra de estado SW (§3). */
 export type Flag = 'Z' | 'N' | 'C' | 'V';
+
+/** Bits de la palabra de estado SW (§3). */
+export interface SwFlags {
+  z: 0 | 1;
+  n: 0 | 1;
+  c: 0 | 1;
+  v: 0 | 1;
+}
+
+/** Letra de bandera → clave de `SwFlags`. */
+export const FLAG_KEY: Readonly<Record<Flag, keyof SwFlags>> = {
+  Z: 'z',
+  N: 'n',
+  C: 'c',
+  V: 'v',
+};
+
+/** Extiende con signo un valor de 8 bits (campo operando) a 16 bits. */
+export function signExtend8(value: number): number {
+  const byte = value & OPERAND_MASK;
+  return byte >= 0x80 ? byte - 0x100 : byte;
+}
 
 /**
  * Modo de direccionamiento (campo `md`, 2 bits):
@@ -191,4 +215,20 @@ export function decode(word: number): Instruction {
     mode: modeFromCode((word >> MODE_SHIFT) & MODE_MASK),
     operand: word & OPERAND_MASK,
   };
+}
+
+/** Texto simbólico de una palabra, p. ej. `ADD #5`, `LDA 10` o `LDA [10]` (§5). */
+export function disassemble(word: number): string {
+  const { opcode, mode, operand } = decode(word);
+  const { mnemonic } = OPCODES[opcode];
+  switch (mode) {
+    case 'implied':
+      return mnemonic;
+    case 'immediate':
+      return `${mnemonic} #${signExtend8(operand)}`;
+    case 'direct':
+      return `${mnemonic} ${operand}`;
+    case 'indirect':
+      return `${mnemonic} [${operand}]`;
+  }
 }
