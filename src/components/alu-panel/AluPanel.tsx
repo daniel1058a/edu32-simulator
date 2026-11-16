@@ -73,7 +73,9 @@ function explainC(op: string, c: 0 | 1): string {
       ? 'C=1 porque el producto no cabe en 16 bits sin signo.'
       : 'C=0 porque el producto cabe en 16 bits sin signo.';
   }
-  return c === 1 ? 'C=1 según el resultado emitido por la ALU.' : 'C=0 según el resultado emitido por la ALU.';
+  return c === 1
+    ? 'C=1 según el resultado emitido por la ALU.'
+    : 'C=0 según el resultado emitido por la ALU.';
 }
 
 function explainV(op: string, v: 0 | 1): string {
@@ -92,13 +94,15 @@ function explainV(op: string, v: 0 | 1): string {
       ? 'V=1 porque el producto no cabe en 16 bits con signo.'
       : 'V=0 porque el producto cabe en 16 bits con signo.';
   }
-  return v === 1 ? 'V=1 según el resultado emitido por la ALU.' : 'V=0 según el resultado emitido por la ALU.';
+  return v === 1
+    ? 'V=1 según el resultado emitido por la ALU.'
+    : 'V=0 según el resultado emitido por la ALU.';
 }
 
 const OP_DESCRIPTIONS: Record<string, string> = {
   PASS: 'Transferencia: deja pasar B (LDA/POP).',
   ADD: 'Suma ACC + op.',
-  SUB: 'Resta ACC − op.',
+  SUB: 'Resta ACC - op.',
   MUL: 'Multiplicación ACC × op (16 bits bajos).',
   DIV: 'División entera con signo ACC ÷ op.',
   MOD: 'Resto con signo ACC mod op.',
@@ -112,15 +116,15 @@ const OP_DESCRIPTIONS: Record<string, string> = {
   SAR: 'Desplazamiento aritmético a la derecha.',
   ROL: 'Rotación a la izquierda.',
   ROR: 'Rotación a la derecha.',
-  CMP: 'Compara (ACC − op), descarta resultado.',
+  CMP: 'Compara (ACC - op), descarta resultado.',
   INC: 'Incrementa ACC en 1.',
   DEC: 'Decrementa ACC en 1.',
 };
 
 function flagsOf(op: string): string {
   const info = OPCODES.find((o) => o.mnemonic === op);
-  if (!info) return '–';
-  return info.flags.length ? info.flags.join(' ') : '–';
+  if (!info) return '-';
+  return info.flags.length ? info.flags.join(' ') : '-';
 }
 
 export default function AluPanel({ lastEvent }: AluPanelProps) {
@@ -144,30 +148,50 @@ export default function AluPanel({ lastEvent }: AluPanelProps) {
         <div className="mb-1 font-semibold">Micropaso de EXECUTE</div>
         {execEvent ? (
           <div className="space-y-1">
-            <div><span className="font-semibold">Micropaso:</span> {execEvent.id} ({execEvent.phase})</div>
-            <div><span className="font-semibold">Operación:</span> {opLabel(execEvent.aluOp)}</div>
-            <div><span className="font-semibold">Operando A:</span> {execEvent.aluA} ({toHex16(execEvent.aluA)}, {toBin16(execEvent.aluA)}, con signo {toSigned16(execEvent.aluA)})</div>
-            <div><span className="font-semibold">Operando B:</span> {execEvent.aluB} ({toHex16(execEvent.aluB)}, {toBin16(execEvent.aluB)}, con signo {toSigned16(execEvent.aluB)})</div>
+            <div>
+              <span className="font-semibold">Micropaso:</span> {execEvent.id} ({execEvent.phase})
+            </div>
+            <div>
+              <span className="font-semibold">Operación:</span> {opLabel(execEvent.aluOp)}
+            </div>
+            <div>
+              <span className="font-semibold">Operando A:</span> {execEvent.aluA} ({toHex16(execEvent.aluA)},{' '}
+              {toBin16(execEvent.aluA)}, con signo {toSigned16(execEvent.aluA)})
+            </div>
+            <div>
+              <span className="font-semibold">Operando B:</span> {execEvent.aluB} ({toHex16(execEvent.aluB)},{' '}
+              {toBin16(execEvent.aluB)}, con signo {toSigned16(execEvent.aluB)})
+            </div>
             <div>
               <span className="font-semibold">Resultado:</span>{' '}
               {result !== null
                 ? `${result} (${toHex16(result)}, ${toBin16(result)}, con signo ${toSigned16(result)})`
-                : '—'}
+                : '-'}
             </div>
             <div className="mt-2 font-semibold">Banderas (SW tras el micropaso) y explicación</div>
             {flags && result !== null ? (
               <ul className="list-disc space-y-1 pl-5">
-                <li><span className="font-mono font-semibold">Z={flags.z}</span>: {explainZ(result, flags.z)}</li>
-                <li><span className="font-mono font-semibold">N={flags.n}</span>: {explainN(result, flags.n)}</li>
-                <li><span className="font-mono font-semibold">C={flags.c}</span>: {explainC(execEvent.aluOp, flags.c)}</li>
-                <li><span className="font-mono font-semibold">V={flags.v}</span>: {explainV(execEvent.aluOp, flags.v)}</li>
+                <li>
+                  <span className="font-mono font-semibold">Z={flags.z}</span>: {explainZ(result, flags.z)}
+                </li>
+                <li>
+                  <span className="font-mono font-semibold">N={flags.n}</span>: {explainN(result, flags.n)}
+                </li>
+                <li>
+                  <span className="font-mono font-semibold">C={flags.c}</span>: {explainC(execEvent.aluOp, flags.c)}
+                </li>
+                <li>
+                  <span className="font-mono font-semibold">V={flags.v}</span>: {explainV(execEvent.aluOp, flags.v)}
+                </li>
               </ul>
             ) : (
               <div className="text-gray-600">No hay operación de ALU en este micropaso de EXECUTE.</div>
             )}
           </div>
         ) : (
-          <div className="text-gray-600">Sin micropaso de EXECUTE activo. Avanza hasta un micropaso E1/E2 para ver la ALU.</div>
+          <div className="text-gray-600">
+            Sin micropaso de EXECUTE activo. Avanza hasta un micropaso E1/E2 para ver la ALU.
+          </div>
         )}
       </div>
 
@@ -181,7 +205,9 @@ export default function AluPanel({ lastEvent }: AluPanelProps) {
           >
             <option value="">Seleccionar ejemplo...</option>
             {availableAluExamples.map((name) => (
-              <option key={name} value={name}>{name}</option>
+              <option key={name} value={name}>
+                {name}
+              </option>
             ))}
           </select>
           <button
@@ -212,7 +238,7 @@ export default function AluPanel({ lastEvent }: AluPanelProps) {
               {ALU_OPS.map((op) => (
                 <tr key={op}>
                   <td className="border-b border-gray-200 px-2 py-1 font-mono font-semibold">{op}</td>
-                  <td className="border-b border-gray-200 px-2 py-1">{OP_DESCRIPTIONS[op] ?? '—'}</td>
+                  <td className="border-b border-gray-200 px-2 py-1">{OP_DESCRIPTIONS[op] ?? '-'}</td>
                   <td className="border-b border-gray-200 px-2 py-1 font-mono">{flagsOf(op)}</td>
                 </tr>
               ))}
