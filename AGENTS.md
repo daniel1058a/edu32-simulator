@@ -1,194 +1,151 @@
-# AGENTS.md — Simulador EDU-32
+# AGENTS.md — Simulador visual de CPU (estilo RISC sobre acumulador)
 
-Simulador web educativo de la CPU EDU-32. Esta etapa construye únicamente la
-**fundación**: ISA, ensamblador y tests. La CPU (`cpu.ts`) y los paneles de UI
-llegan en etapas posteriores.
+Léelo completo antes de tocar código. Estas reglas valen para todas las sesiones.
 
-## Stack
+## 1. Qué es el proyecto
+Simulador educativo de CPU que se ejecuta en el navegador. Muestra el flujo de bits entre IR, PC, MUX, ALU, ACC, SW y la RAM, con micropasos animados. Añade una ALU con más operaciones y banderas, una pila, y un panel de procesos con estados.
 
-- React 18 + TypeScript
-- Vite 8
-- Tailwind CSS 3
-- Vitest 5
-- Node.js 20.19+ (probado con Node 26)
+Stack fijo: **React 18 + TypeScript (strict) + Vite + Tailwind CSS + Vitest**. No añadas otras dependencias sin pedirlo.
 
-## Comandos
+## 2. Reglas inquebrantables
+1. **`src/components/datapath/` está CONGELADO.** No lo edites, no lo renombres, no lo reformatees. Solo recibe props (`DatapathState`, ver §5) y dibuja. Si crees que necesita un cambio, detente y pregunta.
+2. El núcleo (`src/core/`) es TypeScript puro: **sin React, sin DOM, sin `Date`/`Math.random`**. Debe ser determinista y testeable.
+3. La UI nunca calcula nada de la CPU. Solo muestra lo que emite `src/core/`.
+4. Cada cambio en `src/core/` va con pruebas Vitest. Antes de dar una tarea por terminada ejecuta `npm run typecheck && npm test` y pega el resultado.
+5. Una fase por sesión. No adelantes fases ni refactorices código que no se te pidió tocar.
+6. Si algo no está especificado, **pregunta o deja un `TODO(pregunta)`**. No inventes.
+7. Mensajes de error y textos de interfaz en español.
 
-```bash
-npm install       # instalar dependencias
-npm test          # ejecutar todos los tests (Vitest, una pasada)
-npm run test:watch
-npm run build     # tsc --noEmit && vite build
-npm run dev       # servidor de desarrollo
+## 3. Arquitectura (acumulador, estilo RISC)
+Es un diseño de **acumulador con instrucciones de longitud fija (16 bits) y acceso a memoria solo por LDA/STA**. No hay banco de registros: no lo agregues, porque cambiaría el flujo de bits visual.
+
+- Palabra: 16 bits. Instrucción: 1 palabra. PC avanza +2 (direcciones en bytes, siempre pares).
+- RAM: 128 palabras (direcciones 0 a 254). Configurable en una constante.
+- Registros: `PC`, `IR`, `ACC`, `SP`, `SW`, más internos `MAR`/`MDR` (solo para animar).
+- `SW` (palabra de estado): bits **Z, N, C, V** (el dibujo tiene campos extra para C y V).
+- La pila crece hacia abajo; `SP` empieza en la última dirección par de la RAM de datos (valor configurable).
+
+### Formato de instrucción (16 bits)
 ```
-
-**Antes de dar por terminado cualquier cambio:** `npm test` y `npm run build`
-deben pasar sin errores.
-
-## Reglas de arquitectura (obligatorias)
-
-1. `src/core/` es TypeScript puro: **prohibido importar React o usar APIs del
-   DOM**. No hay `window`, `document`, `localStorage`, etc. en core.
-2. La tabla de instrucciones vive **solo** en `src/core/isa.ts`. El ensamblador,
-   la CPU y la UI leen opcodes, formatos, operandos, signos y flags de ahí.
-   **Nunca duplicar opcodes** ni escribir máscaras de instrucción fuera de
-   `isa.ts`.
-3. La UI solo renderiza datos ya calculados (p. ej. `StepTrace`); no calcula
-   lógica de CPU ni decodifica instrucciones por su cuenta.
-4. Todo cambio en `src/core/` requiere un test en `src/core/__tests__/`.
-5. Los tests de codificación de `docs/ISA.md` §10 y el factorial de §11 son
-   contractuales: no cambiar sus valores esperados.
-
-## Estructura
-
-```text
-docs/ISA.md                    Especificación normativa completa
-src/core/isa.ts                Única fuente de verdad de la ISA + encode/decode
-src/core/assembler.ts          Ensamblador de dos pasadas
-src/core/__tests__/isa.test.ts
-src/core/__tests__/assembler.test.ts
-src/App.tsx                    Placeholder visual (sin lógica de CPU)
-src/main.tsx
+ 15      11 10 9  8 7            0
++----------+--+----+--------------+
+|  opcode  |r | md |   operando   |
++----------+--+----+--------------+
 ```
+- `opcode` (5 bits), `r` reservado (0), `md` modo (2 bits), `operando` (8 bits).
+- Modos: `00` implícito, `01` inmediato (con signo, 8 bits), `10` directo (dirección), `11` indirecto (la dirección está en memoria).
 
-`docs/ISA.md` es normativo. Si el código contradice al documento, el código está
-mal. Si el documento es ambiguo, preguntar antes de inventar.
+### Conjunto de instrucciones (32 opcodes)
+| # | Mnemónico | Efecto | Banderas |
+|---|-----------|--------|----------|
+| 0 | NOP | nada | – |
+| 1 | HLT | detiene el programa / termina el proceso | – |
+| 2 | LDA op | ACC ← op | Z N |
+| 3 | STA op | mem[op] ← ACC | – |
+| 4 | ADD op | ACC ← ACC + op | Z N C V |
+| 5 | SUB op | ACC ← ACC − op | Z N C V |
+| 6 | MUL op | ACC ← ACC × op (16 bits bajos) | Z N C V |
+| 7 | DIV op | ACC ← ACC ÷ op (entero con signo). Op = 0 → error | Z N |
+| 8 | MOD op | ACC ← ACC mod op. Op = 0 → error | Z N |
+| 9 | AND op | ACC ← ACC & op | Z N |
+| 10 | OR op | ACC ← ACC \| op | Z N |
+| 11 | XOR op | ACC ← ACC ^ op | Z N |
+| 12 | NOT | ACC ← ~ACC | Z N |
+| 13 | NEG | ACC ← −ACC | Z N C V |
+| 14 | SHL op | desplaza lógico a la izquierda op bits | Z N C |
+| 15 | SHR op | desplaza lógico a la derecha | Z N C |
+| 16 | SAR op | desplaza aritmético a la derecha | Z N C |
+| 17 | ROL op | rota a la izquierda | Z N C |
+| 18 | ROR op | rota a la derecha | Z N C |
+| 19 | CMP op | calcula ACC − op, descarta resultado | Z N C V |
+| 20 | INC | ACC ← ACC + 1 | Z N V |
+| 21 | DEC | ACC ← ACC − 1 | Z N V |
+| 22 | JMP dir | PC ← dir | – |
+| 23 | JZ dir | salta si Z=1 | – |
+| 24 | JNZ dir | salta si Z=0 | – |
+| 25 | JN dir | salta si N=1 | – |
+| 26 | JC dir | salta si C=1 | – |
+| 27 | JV dir | salta si V=1 | – |
+| 28 | CALL dir | push(PC); PC ← dir | – |
+| 29 | RET | PC ← pop() | – |
+| 30 | PUSH | push(ACC) | – |
+| 31 | POP | ACC ← pop() | Z N |
 
-## ISA EDU-32 (resumen)
+Definición de banderas (aritmética de 16 bits en complemento a dos):
+- `Z` = resultado 0. `N` = bit 15 del resultado.
+- `C` en suma = acarreo de salida; en resta = **préstamo** (C=1 si ACC < op sin signo).
+- `V` = desbordamiento con signo.
+- Desplazamientos y rotaciones: `C` = último bit expulsado.
 
-La especificación completa y la tabla de opcodes están en **`docs/ISA.md`**.
-Este resumen es solo un índice rápido.
+### Errores de ejecución (el motor lanza `CpuFault`, no excepciones sueltas)
+`DIV_BY_ZERO`, `INVALID_OPCODE`, `ADDRESS_OUT_OF_RANGE`, `ADDRESS_MISALIGNED`, `STACK_OVERFLOW`, `STACK_UNDERFLOW`.
 
-### Máquina
+### Ensamblador
+- Una instrucción por línea. Comentarios con `;`. Etiquetas `nombre:`. Directiva `.word valor` para datos.
+- Operandos: `#5` inmediato, `10` o `etiqueta` directo, `[etiqueta]` indirecto.
+- Errores con número de línea y mensaje en español: `SYNTAX_ERROR`, `UNKNOWN_MNEMONIC`, `UNKNOWN_LABEL`, `DUPLICATE_LABEL`, `OPERAND_OUT_OF_RANGE`, `PROGRAM_TOO_LARGE`.
 
-- Palabra e instrucción: 32 bits fijos, complemento a dos.
-- Estilo load/store. Solo `LW`, `SW`, `PUSH`, `POP`, `CALL`, `RET` acceden a
-  memoria.
-- Memoria unificada de 64 KiB, byte-addressable, little-endian, accesos de
-  palabra alineados a 4.
-- Registros `R0-R15` (R0 = 0; escribir R0 se ignora), `PC`, `SP`, `IR`,
-  `FLAGS` (`Z`, `N`, `C`, `V`).
-- Reset: todos los registros a 0, `PC = 0x0000`, `SP = 0x10000`, `FLAGS = 0`.
-- Convención: R1 retorno; R1-R3 argumentos; R4-R13 temporales; R14 FP
-  opcional; R15 libre.
+## 4. Ciclo de instrucción y micropasos
+Cada instrucción se divide en micropasos. Cada micropaso lo emite el núcleo como un evento que la UI anima:
 
-### Mapa de memoria
+| Fase | Micropaso | Qué se activa |
+|------|-----------|---------------|
+| FETCH | F1 | PC → MUX → bus de direcciones |
+| FETCH | F2 | RAM → bus de datos → IR; PC ← PC + 2 |
+| DECODE | D1 | IR → Unidad de control (señales de control) |
+| EXECUTE | E1 | si hay operando en memoria: dirección por MUX, lectura RAM → bus de datos → ALU |
+| EXECUTE | E2 | la ALU opera y actualiza `SW` |
+| WRITEBACK | W1 | resultado → ACC, o ACC → RAM (STA/PUSH/CALL) |
 
-| Zona | Rango | Uso |
-|---|---|---|
-| Código | `0x0000-0x3FFF` | Máximo 4096 instrucciones |
-| Datos | `0x4000-0x7FFF` | `.data` se carga desde `0x4000` |
-| Pila | `0x8000-0xFFFF` | Crece hacia abajo; SP inicial `0x10000` |
+Los saltos y `NOP` omiten los micropasos que no aplican.
 
-Constantes en `src/core/isa.ts`:
-
-- `MEM_SIZE = 0x10000`
-- `CODE_START = 0x0000`, `DATA_START = 0x4000`
-- `STACK_BASE = 0x10000` (SP inicial / tope de pila)
-- `STACK_LIMIT = 0x8000` (dirección mínima válida de la pila)
-- `MAX_CODE_WORDS = 4096`, `MAX_DATA_BYTES = 0x4000`
-
-### Formatos
-
-```text
-Bits:  31      26 25   22 21   18 17   14 13            0
-R:    | opcode(6)| rd(4) | rs1(4)| rs2(4)|   ceros(14)   |
-I:    | opcode(6)| rd(4) | rs1(4)|       imm18(18)       |
-J:    | opcode(6)|            offset26(26)                |
-```
-
-- Campos de registro no usados se codifican en 0.
-- `imm18` con signo (`-131072..131071`) salvo `ANDI`, `ORI`, `LUI`, que son sin
-  signo (`0..262143`); `SHLI`/`SHRI` usan `0..31`.
-- `offset26` con signo, en palabras. `destino = PC_siguiente + offset × 4`,
-  con `PC_siguiente = dirección + 4`.
-- `NOP`, `HALT` y `RET` usan formato J con offset 0.
-
-### Clases de instrucciones
-
-- Aritmética: `ADD SUB MUL DIV MOD`
-- Lógica: `AND OR XOR NOT`
-- Desplazamientos: `SHL SHR SAR SHLI SHRI`
-- Comparación: `CMP CMPI` (solo flags)
-- Transferencia: `MOV LUI`
-- Inmediatos: `ADDI ANDI ORI`
-- Memoria: `LW SW`
-- Pila: `PUSH POP`
-- Control: `JMP CALL RET BEQ BNE BLT BGE BGT BLE`
-- Sistema: `NOP HALT`
-
-Flags: suma/resta/CMP/CMPI actualizan `ZNCV`; lógicas, `MUL` y shifts actualizan
-`ZN`; `DIV`, `MOD`, `MOV`, `LUI`, memoria, pila y saltos no tocan flags.
-
-### Pseudoinstrucciones
-
-| Pseudo | Expansión |
-|---|---|
-| `LI rd, v` que cabe en imm18 con signo | `ADDI rd, R0, v` (1 palabra) |
-| `LI rd, v` grande o etiqueta | `LUI rd, (v>>>14)` + `ORI rd, rd, (v & 0x3FFF)` (2 palabras) |
-| `INC rd` | `ADDI rd, rd, 1` |
-| `DEC rd` | `ADDI rd, rd, -1` |
-| `CLR rd` | `MOV rd, R0` |
-
-**Regla contractual:** `LI` con etiqueta siempre ocupa 2 palabras, aunque la
-dirección quepa en imm18.
-
-### Sintaxis del ensamblador
-
-- Secciones `.text` y `.data` (`.text` es la sección inicial).
-- `.word v1, v2, ...` (enteros de 32 bits) y `.space n` (múltiplo de 4 bytes)
-  dentro de `.data`.
-- Etiquetas `nombre:` con letras, dígitos y `_`, sin empezar por dígito.
-  Pueden ir solas o al inicio de una instrucción.
-- Comentarios con `;` hasta el final de la línea.
-- Inmediatos decimales, `0x` hexadecimales y `0b` binarios, con signo opcional.
-- Direccionamiento `[rs1]`, `[rs1 + imm]`, `[rs1 - imm]`.
-- Registros y mnemónicos insensibles a mayúsculas. Etiquetas sensibles a
-  mayúsculas.
-
-### Errores del ensamblador
-
-Códigos: `SYNTAX_ERROR`, `UNKNOWN_MNEMONIC`, `INVALID_REGISTER`,
-`UNDEFINED_LABEL`, `DUPLICATE_LABEL`, `IMM_OUT_OF_RANGE`,
-`WRONG_OPERAND_COUNT`, `PROGRAM_TOO_LARGE`.
-
-`assemble()` **nunca lanza**. Devuelve:
-
+## 5. Contrato de la UI congelada
+`src/components/datapath/CpuDatapath.tsx` recibe SOLO esto (en `src/types/datapath.ts`):
 ```ts
-{ ok: true, program: { words, dataBytes, labels, instructions } }
-// o
-{ ok: false, errors: Array<{ line, code, message }> }
+export interface DatapathState {
+  pc: number; ir: string;            // ir = texto simbólico, p. ej. "ADD #5"
+  acc: number; sw: { z: 0|1; n: 0|1; c: 0|1; v: 0|1 };
+  aluA: number; aluB: number; aluOp: string;
+  controlSignals: string[];          // p. ej. ["MEM_READ","ALU_ADD","ACC_LOAD"]
+  activeWires: WireId[];             // qué cables resaltar en este micropaso
+  activeBuses: ('data'|'address'|'control')[];
+  binaryMode: boolean; animations: boolean;
+}
+```
+La función `microStepToDatapath(step: MicroStepEvent): DatapathState` vive fuera de la carpeta congelada (`src/adapters/`).
+
+## 6. Apariencia (tomada de la referencia; verificar colores con cuentagotas)
+- Fondo de la página gris medio; panel de CPU gris claro con esquinas redondeadas; título «CPU» y «RAM» en negrita.
+- Cables de datos internos: **cian**. Cables de direcciones: **amarillo**. Señales de control: **rosa**.
+- Buses hacia la RAM: DATA BUS **azul**, ADDRESS BUS **naranja**, CONTROL BUS **rojo**, con su etiqueta del mismo color.
+- RAM: columna de direcciones en naranja, instrucciones en columna gris, botón «VACIAR» debajo.
+- Barra inferior: «Programa», «Instrucción», «Micro paso» (reiniciar, ejecutar, siguiente), deslizador «Velocidad»; casillas «Binario» y «Animaciones».
+- Barra superior: Manual, Ejemplos, Cargar, Guardar, Configuraciones.
+
+## 7. Procesos (fase 5)
+- `PCB`: `pid`, `nombre`, `estado`, `pc`, `acc`, `sw`, `sp`, `base`, `limite`, `quantumRestante`, `motivoEspera`, métricas de tiempo.
+- Estados: `NUEVO`, `LISTO`, `EJECUTANDO`, `BLOQUEADO`, `TERMINADO`. Solo se permiten estas transiciones: NUEVO→LISTO, LISTO→EJECUTANDO, EJECUTANDO→LISTO (quantum agotado), EJECUTANDO→BLOQUEADO, BLOQUEADO→LISTO, EJECUTANDO→TERMINADO (`HLT` o fallo).
+- Planificador Round-Robin con quantum configurable. FIFO después, si hay tiempo.
+- Cambio de contexto: guarda y restaura `pc`, `acc`, `sw`, `sp`. Es visible en la UI.
+- Cada proceso tiene su partición de RAM (`base`/`limite`); salirse de ella = fallo y el proceso pasa a TERMINADO.
+- Bloqueo: escribir un valor N en la dirección mapeada `SLEEP` (constante) bloquea el proceso N ticks.
+
+## 8. Estructura de carpetas
+```
+src/
+  core/        assembler.ts  cpu.ts  alu.ts  memory.ts  isa.ts  process.ts  scheduler.ts
+  adapters/    microStepToDatapath.ts
+  state/       CPUContext.tsx
+  components/
+    datapath/  (CONGELADO)
+    ram/  controls/  editor/  stack/  processes/  alu-panel/
+  types/
+  examples/    programas de ejemplo .asm
+tests/         *.test.ts
 ```
 
-`program.instructions` contiene una entrada `{ address, word, line, source,
-mnemonic }` por cada palabra emitida (las pseudoinstrucciones expandidas
-aparecen como instrucciones reales). Es lo que la UI usará para mostrar código
-máquina. `words` es `Uint32Array`, `dataBytes` es `Uint8Array`.
+## 9. Pruebas obligatorias (del capítulo 5)
+Programas: suma simple, bucle contador, factorial de 5, suma de un arreglo. Errores: sintaxis, registro/operando inválido, etiqueta inexistente, división por cero. Además: una prueba por operación de ALU (incluidas banderas en casos límite: 0x7FFF+1, 0−1, desplazamiento con acarreo) y una prueba de instantánea (snapshot) del componente `CpuDatapath`.
 
-## Decisiones tomadas en esta fundación
-
-- `STACK_BASE` es el tope/SP inicial (`0x10000`); `STACK_LIMIT` es el límite
-  inferior (`0x8000`). Si en el futuro se prefiere la convención inversa, se
-  debe cambiar en un solo lugar (`isa.ts`) y actualizar los tests.
-- Los saltos (`JMP`, `CALL`, condicionales) aceptan etiquetas y, además, un
-  offset numérico en palabras. Esto permite ensamblar literalmente los vectores
-  de `docs/ISA.md` §10 (`JMP -4`, `BEQ -2`). La forma normal de uso es con
-  etiquetas.
-- `.word` y `.space` solo son válidas dentro de `.data`; usarlas en `.text`
-  produce `SYNTAX_ERROR`.
-- `.word` acepta el rango `-2^31..2^32-1` y serializa en complemento a dos
-  little-endian.
-- Un programa puede ocupar exactamente 4096 instrucciones y 16384 bytes de
-  datos; superar esos límites produce `PROGRAM_TOO_LARGE`.
-- `R0` se acepta como operando (la CPU futura ignorará las escrituras). `SP` y
-  `PC` no son operandos válidos y producen `INVALID_REGISTER`.
-- Los tests cubren los 15 vectores de §10, las 8 palabras del factorial de §11,
-  la expansión de `LI` de 32 bits, etiquetas de `.data` desde `0x4000` y todos
-  los códigos de error de §6.
-
-## Próximos pasos (fuera de esta sesión)
-
-- `src/core/cpu.ts`: ciclo FETCH/DECODE/EXECUTE/WRITEBACK, flags, pila y
-  excepciones. Debe usar `decode()` de `isa.ts`, no duplicar campos.
-- `StepTrace` y paneles de UI. La UI no debe reimplementar decodificación.
-- Tests de CPU para instrucciones, flags, memoria, pila y excepciones.
+## 10. Cómo trabajar
+1. Lee el prompt de la fase. 2. Escribe primero las pruebas. 3. Implementa. 4. Ejecuta `npm run typecheck && npm test`. 5. Resume en ≤10 líneas qué hiciste y qué falta. 6. Haz commit con mensaje `fase-N: descripción`.
