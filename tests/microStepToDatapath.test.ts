@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { microStepToDatapath } from '../src/adapters/microStepToDatapath';
 import { Cpu } from '../src/core/cpu';
 import { disassemble } from '../src/core/isa';
-import type { DatapathState } from '../src/types/datapath';
 
 function cpuWith(source: string): Cpu {
   const cpu = new Cpu();
@@ -28,7 +27,7 @@ describe('microStepToDatapath', () => {
     const event = cpu.stepMicro(); // F1
     const state = microStepToDatapath(event, { binaryMode: false, animations: true });
 
-    const expected: DatapathState = {
+    expect(state).toMatchObject({
       pc: event.snapshot.pc,
       ir: event.snapshot.irText,
       acc: event.snapshot.acc,
@@ -37,13 +36,13 @@ describe('microStepToDatapath', () => {
       aluB: event.aluB,
       aluOp: event.aluOp,
       controlSignals: event.controlSignals,
-      activeWires: event.activeWires,
       activeBuses: event.activeBuses,
       binaryMode: false,
       animations: true,
-    };
-
-    expect(state).toEqual(expected);
+    });
+    expect(Array.isArray(state.flow)).toBe(true);
+    expect(typeof state.flowId).toBe('number');
+    expect('activeWires' in (state as object)).toBe(false);
     expect(state.ir).toBe(disassemble(event.snapshot.ir));
   });
 
@@ -67,8 +66,8 @@ describe('microStepToDatapath', () => {
     cpu.stepMicro(); // E2
     const w1 = microStepToDatapath(cpu.stepMicro(), { binaryMode: false, animations: true });
     expect(w1.acc).toBe(5);
-    expect(w1.activeWires).toEqual(['alu-acc']);
     expect(w1.controlSignals).toEqual(['ACC_LOAD']);
+    expect(w1.flow.length).toBeGreaterThan(0);
   });
 
   it('propaga señales de lectura de memoria y ALU en una operación con operando directo', () => {
@@ -85,6 +84,7 @@ describe('microStepToDatapath', () => {
     const e1 = microStepToDatapath(cpu2.stepMicro(), { binaryMode: false, animations: true });
     expect(e1.controlSignals).toEqual(['MEM_READ', 'MDR_LOAD', 'ALU_B_LOAD']);
     expect(e1.activeBuses).toEqual(['address', 'data']);
+    expect(e1.flow.length).toBeGreaterThan(0);
 
     const e2 = microStepToDatapath(cpu2.stepMicro(), { binaryMode: false, animations: true });
     expect(e2.aluOp).toBe('ADD');
@@ -97,12 +97,11 @@ describe('microStepToDatapath', () => {
     const state = microStepToDatapath(event, { binaryMode: false, animations: true });
 
     state.controlSignals.push('X');
-    state.activeWires.push('pc-mux');
     state.activeBuses.push('control');
     state.sw.z = 1;
+    state.flow.push([{ segments: [{ wire: 'pc-to-addr' }] }]);
 
     expect(event.controlSignals).not.toContain('X');
-    expect(event.activeWires.length).toBeLessThan(state.activeWires.length);
     expect(event.activeBuses).not.toContain('control');
     expect(event.snapshot.sw.z).toBe(0);
   });

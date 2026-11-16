@@ -6,6 +6,7 @@ export interface RamPanelProps {
   currentAddress: number;
   binaryMode: boolean;
   onClear: () => void;
+  attached?: boolean;
 }
 
 function fmtWord(value: number, binaryMode: boolean): string {
@@ -13,11 +14,14 @@ function fmtWord(value: number, binaryMode: boolean): string {
   return `0x${value.toString(16).toUpperCase().padStart(4, '0')} (${value})`;
 }
 
-export default function RamPanel({ words, currentAddress, binaryMode, onClear }: RamPanelProps) {
+export default function RamPanel({ words, currentAddress, binaryMode, onClear, attached }: RamPanelProps) {
   const rows = Array.from({ length: RAM_WORDS }, (_, i) => i * WORD_BYTES);
 
   return (
-    <section className="flex h-full flex-col rounded-xl bg-gray-200 p-3 text-gray-900">
+    <section
+      data-ram-panel="true"
+      className={`flex h-full flex-col bg-gray-200 p-3 text-gray-900 ${attached ? 'rounded-r-xl rounded-l-none border-l-0' : 'rounded-xl'}`}
+    >
       <h2 className="mb-2 text-lg font-bold">RAM</h2>
       <div className="overflow-auto rounded border border-gray-400 bg-white" style={{ maxHeight: `${18 * 2}rem` }}>
         <table className="w-full border-collapse text-sm font-mono">
@@ -33,7 +37,11 @@ export default function RamPanel({ words, currentAddress, binaryMode, onClear }:
               const value = words[idx] ?? 0;
               const active = addr === currentAddress;
               return (
-                <tr key={addr} className={active ? 'bg-yellow-200' : idx % 2 ? 'bg-gray-50' : 'bg-white'}>
+                <tr
+                  key={addr}
+                  data-ram-row={addr}
+                  className={active ? 'bg-yellow-200' : idx % 2 ? 'bg-gray-50' : 'bg-white'}
+                >
                   <td className="border-b border-gray-200 px-2 py-1 font-semibold text-orange-600">{addr}</td>
                   <td className="border-b border-gray-200 px-2 py-1">{fmtWord(value, binaryMode)}</td>
                   <td className="border-b border-gray-200 px-2 py-1 text-gray-700">{disassemble(value)}</td>

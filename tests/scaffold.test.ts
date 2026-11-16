@@ -16,14 +16,15 @@ describe('andamiaje del proyecto', () => {
       aluB: 0,
       aluOp: 'NINGUNA',
       controlSignals: [],
-      activeWires: [],
       activeBuses: [],
+      flow: [],
+      flowId: 1,
       binaryMode: false,
       animations: true,
     };
 
     expect(state.pc).toBe(0);
     expect(state.sw.z).toBe(1);
-    expect(state.activeWires).toEqual([]);
+    expect(state.flow).toEqual([]);
   });
 });

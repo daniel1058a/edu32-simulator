@@ -19,12 +19,20 @@ import bucleContador from '../examples/bucle-contador.asm?raw';
 import factorial5 from '../examples/factorial-5.asm?raw';
 import sumaArreglo from '../examples/suma-arreglo.asm?raw';
 import sumaSimple from '../examples/suma-simple.asm?raw';
+import aluDesbordamiento from '../examples/alu-desbordamiento.asm?raw';
+import aluAcarreo from '../examples/alu-acarreo.asm?raw';
+import aluDesplazamientos from '../examples/alu-desplazamientos.asm?raw';
+import aluRotaciones from '../examples/alu-rotaciones.asm?raw';
 
 export const EXAMPLES: Readonly<Record<string, string>> = {
   'suma-simple': sumaSimple,
   'bucle-contador': bucleContador,
   'factorial-5': factorial5,
   'suma-arreglo': sumaArreglo,
+  'alu-desbordamiento': aluDesbordamiento,
+  'alu-acarreo': aluAcarreo,
+  'alu-desplazamientos': aluDesplazamientos,
+  'alu-rotaciones': aluRotaciones,
 };
 
 /** Intervalo base del temporizador de ejecución (ms). */
@@ -43,6 +51,7 @@ export interface CpuState {
   animations: boolean;
   running: boolean;
   halted: boolean;
+  flowPending: boolean;
 }
 
 export interface CpuActions {
@@ -58,6 +67,7 @@ export interface CpuActions {
   reset: () => void;
   clearRam: () => void;
   loadExample: (name: string) => void;
+  onFlowEnd: () => void;
 }
 
 type StateAction =
@@ -67,14 +77,17 @@ type StateAction =
   | { type: 'setAnimations'; value: boolean }
   | { type: 'setAssembleResult'; result: Program | AssemblerError[] | null }
   | { type: 'setErrors'; errors: string[] }
-  | { type: 'applyEvent'; event: MicroStepEvent; ramWords: number[] }
+  | { type: 'applyEvent'; event: MicroStepEvent; ramWords: number[]; flowPending: boolean }
   | { type: 'sync'; snapshot: Cpu['snapshot']; halted: boolean; running?: boolean; ramWords: number[] }
   | { type: 'setRunning'; running: boolean }
-  | { type: 'setHalted'; halted: boolean };
+  | { type: 'setHalted'; halted: boolean }
+  | { type: 'setFlowPending'; flowPending: boolean };
 
 const CpuStateContext = createContext<CpuState | null>(null);
 const CpuActionsContext = createContext<CpuActions | null>(null);
 const CpuDispatchContext = createContext<Dispatch<StateAction> | null>(null);
+
+let nextFlowId = 1;
 
 function initialDatapath(cpu: Cpu, binaryMode: boolean, animations: boolean): DatapathState {
   const snap = cpu.snapshot;
@@ -87,8 +100,9 @@ function initialDatapath(cpu: Cpu, binaryMode: boolean, animations: boolean): Da
     aluB: 0,
     aluOp: NO_ALU,
     controlSignals: [],
-    activeWires: [],
     activeBuses: [],
+    flow: [],
+    flowId: nextFlowId++,
     binaryMode,
     animations,
   };
@@ -146,6 +160,7 @@ function reducer(state: CpuState, action: StateAction): CpuState {
         }),
         halted: action.event.snapshot.halted,
         running: action.event.snapshot.halted ? false : state.running,
+        flowPending: action.flowPending,
       };
     case 'sync': {
       const running = action.running ?? state.running;
@@ -165,8 +180,9 @@ function reducer(state: CpuState, action: StateAction): CpuState {
           aluB: 0,
           aluOp: NO_ALU,
           controlSignals: [],
-          activeWires: [],
           activeBuses: [],
+          flow: [],
+          flowId: nextFlowId++,
           binaryMode: state.binaryMode,
           animations: state.animations,
         },
@@ -176,6 +192,8 @@ function reducer(state: CpuState, action: StateAction): CpuState {
       return { ...state, running: state.halted ? false : action.running };
     case 'setHalted':
       return { ...state, halted: action.halted, running: action.halted ? false : state.running };
+    case 'setFlowPending':
+      return { ...state, flowPending: action.flowPending };
     default:
       return state;
   }
@@ -201,6 +219,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
       animations: true,
       running: false,
       halted: false,
+      flowPending: false,
     };
   });
 
@@ -220,72 +239,63 @@ export function CPUProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'setRunning', running: false });
   }, [clearTimer]);
 
-  const stepMicro = useCallback(() => {
+  const doStepMicro = useCallback((advanceRun: boolean) => {
     const cpu = cpuRef.current;
     if (cpu.halted) {
+      runningRef.current = false;
       dispatch({ type: 'setHalted', halted: true });
+      dispatch({ type: 'setFlowPending', flowPending: false });
       return;
     }
+    if (stateRef.current.flowPending) return;
     try {
       const event = cpu.stepMicro();
-      dispatch({ type: 'applyEvent', event, ramWords: snapshotRam(cpu) });
+      const needsFlow = stateRef.current.animations; // flujo/anims controlados en datapath; se espera onFlowEnd
+      dispatch({ type: 'applyEvent', event, ramWords: snapshotRam(cpu), flowPending: needsFlow });
       if (event.snapshot.halted) {
         runningRef.current = false;
-        clearTimer();
+      }
+      if (!needsFlow && advanceRun && runningRef.current && !event.snapshot.halted) {
+        // sin animación, encadenar siguiente
+        setTimeout(() => {
+          if (runningRef.current) doStepMicro(true);
+        }, 0);
       }
     } catch (error) {
       runningRef.current = false;
       clearTimer();
       dispatch({ type: 'setErrors', errors: [formatFault(error)] });
       dispatch({ type: 'setRunning', running: false });
+      dispatch({ type: 'setFlowPending', flowPending: false });
     }
   }, [clearTimer]);
+
+  const stepMicro = useCallback(() => {
+    pause();
+    if (stateRef.current.flowPending) return;
+    doStepMicro(false);
+  }, [pause, doStepMicro]);
 
   const run = useCallback(() => {
     const cpu = cpuRef.current;
-    if (cpu.halted || runningRef.current) return;
-
+    if (cpu.halted || runningRef.current || stateRef.current.flowPending) return;
     runningRef.current = true;
     dispatch({ type: 'setRunning', running: true });
     clearTimer();
+    doStepMicro(true);
+  }, [clearTimer, doStepMicro]);
 
-    const speed = Math.max(0.1, stateRef.current.speed || 1);
-    const interval = Math.max(16, Math.round(RUN_BASE_INTERVAL_MS / speed));
-
-    timerRef.current = setInterval(() => {
-      if (!runningRef.current) return;
-      if (cpuRef.current.halted) {
-        runningRef.current = false;
-        clearTimer();
-        dispatch({ type: 'setRunning', running: false });
-        dispatch({ type: 'setHalted', halted: true });
-        return;
-      }
-      try {
-        const event = cpuRef.current.stepMicro();
-        dispatch({ type: 'applyEvent', event, ramWords: snapshotRam(cpuRef.current) });
-        if (event.snapshot.halted) {
-          runningRef.current = false;
-          clearTimer();
-        }
-      } catch (error) {
-        runningRef.current = false;
-        clearTimer();
-        dispatch({ type: 'setErrors', errors: [formatFault(error)] });
-        dispatch({ type: 'setRunning', running: false });
-      }
-    }, interval);
-  }, [clearTimer]);
-
-  // Reinicia el temporizador cuando cambia la velocidad mientras se ejecuta.
-  useEffect(() => {
-    if (state.running) {
-      runningRef.current = false;
-      clearTimer();
-      run();
+  const onFlowEnd = useCallback(() => {
+    dispatch({ type: 'setFlowPending', flowPending: false });
+    if (runningRef.current && !cpuRef.current.halted) {
+      // avanzar al siguiente micropaso cuando termina el flujo
+      setTimeout(() => {
+        if (runningRef.current) doStepMicro(true);
+      }, 0);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.speed]);
+  }, [doStepMicro]);
+
+  // La velocidad afecta al movimiento del paquete (rAF) vía prop speed, no requiere reiniciar temporizador.
 
   useEffect(() => {
     return () => {
@@ -345,23 +355,28 @@ export function CPUProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'setHalted', halted: true });
           return;
         }
+        // Ejecuta todos los micropasos de la instrucción; anima solo el último para evitar acumulación.
         try {
           const events = cpu.stepInstruction();
           const last = events[events.length - 1];
           if (last) {
-            dispatch({ type: 'applyEvent', event: last, ramWords: snapshotRam(cpu) });
+            const needsFlow = stateRef.current.animations;
+            dispatch({ type: 'applyEvent', event: last, ramWords: snapshotRam(cpu), flowPending: needsFlow });
           }
         } catch (error) {
           dispatch({ type: 'setErrors', errors: [formatFault(error)] });
           dispatch({ type: 'setRunning', running: false });
+          dispatch({ type: 'setFlowPending', flowPending: false });
         }
       },
       run,
       pause,
+      onFlowEnd,
       reset() {
         pause();
         cpuRef.current.reset();
         dispatch({ type: 'setErrors', errors: [] });
+        dispatch({ type: 'setFlowPending', flowPending: false });
         dispatch({
           type: 'sync',
           snapshot: cpuRef.current.snapshot,
@@ -376,6 +391,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
         cpuRef.current.reset();
         dispatch({ type: 'setAssembleResult', result: null });
         dispatch({ type: 'setErrors', errors: [] });
+        dispatch({ type: 'setFlowPending', flowPending: false });
         dispatch({
           type: 'sync',
           snapshot: cpuRef.current.snapshot,
@@ -403,6 +419,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
         }
         cpuRef.current.loadProgram(result.words);
         dispatch({ type: 'setErrors', errors: [] });
+        dispatch({ type: 'setFlowPending', flowPending: false });
         dispatch({
           type: 'sync',
           snapshot: cpuRef.current.snapshot,
@@ -412,7 +429,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
         });
       },
     }),
-    [clearTimer, pause, run, stepMicro],
+    [clearTimer, pause, run, stepMicro, onFlowEnd],
   );
 
   return (

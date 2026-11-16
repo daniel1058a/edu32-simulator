@@ -105,6 +105,14 @@ export interface MicroStepEvent {
   aluA: number;
   aluB: number;
   aluOp: string;
+  /** Resultado calculado por la ALU en el micropaso (válido cuando la ALU opera). */
+  aluResult: number;
+  /** Información de la instrucción decodificada para animar flujos. */
+  mnemonic: string;
+  mode: AddressingMode;
+  /** SW antes y después del micropaso (para detectar cambios en E2). */
+  swBefore: SwFlags;
+  swAfter: SwFlags;
   snapshot: CpuSnapshot;
 }
 
@@ -247,6 +255,7 @@ export class Cpu {
     if (next === undefined) throw new Error('Estado interno del ciclo inválido');
 
     const pcBefore = this.pcValue;
+    const swBefore = { ...this.swValue };
     this.controlSignals = [];
     this.activeWires = [];
     this.activeBuses = [];
@@ -282,6 +291,11 @@ export class Cpu {
       aluA: this.aluInputA,
       aluB: this.aluInputB,
       aluOp: this.aluOpNow,
+      aluResult: this.aluResult,
+      mnemonic: this.info.mnemonic,
+      mode: this.decoded.mode,
+      swBefore,
+      swAfter: { ...this.swValue },
       snapshot: this.snapshot,
     };
   }
@@ -324,8 +338,9 @@ export class Cpu {
     this.aluOpNow = NO_ALU;
     this.aluInputA = 0;
     this.aluInputB = 0;
+    this.aluResult = 0;
     this.controlSignals = ['PC_OUT', 'MAR_LOAD'];
-    this.activeWires = ['pc-mux', 'mux-address-bus', 'address-bus-ram'];
+    this.activeWires = ['pc-to-addr', 'addr-line-b', 'addr-line-c', 'bus-addr-out'];
     this.activeBuses = ['address'];
   }
 
@@ -334,14 +349,8 @@ export class Cpu {
     this.irValue = this.mdrValue;
     this.pcValue = (this.pcValue + WORD_BYTES) & WORD_MASK;
     this.controlSignals = ['MEM_READ', 'MDR_LOAD', 'IR_LOAD', 'PC_INC'];
-    this.activeWires = [
-      'address-bus-ram',
-      'ram-data-bus',
-      'data-bus-mdr',
-      'mdr-data-bus',
-      'data-bus-ir',
-    ];
-    this.activeBuses = ['address', 'data'];
+    this.activeWires = ['bus-data-out', 'data-main-c', 'data-main-b', 'data-to-ir', 'pc-to-inc', 'inc-to-addr'];
+    this.activeBuses = ['data'];
     this.plan = ['D1'];
   }
 
@@ -366,7 +375,7 @@ export class Cpu {
     this.aluInputA = this.accValue;
     this.aluInputB = this.operandB;
     this.controlSignals = ['DECODE'];
-    this.activeWires = ['ir-control'];
+    this.activeWires = ['ir-to-cu', 'cu-to-ctrl', 'bus-ctrl-out'];
     this.activeBuses = ['control'];
 
     if (info.mnemonic === 'HLT') {
@@ -386,7 +395,7 @@ export class Cpu {
       this.aluInputA = this.accValue;
       this.aluInputB = this.operandB;
       this.controlSignals = ['MEM_READ', 'MDR_LOAD', 'ALU_B_LOAD'];
-      this.activeWires = ['sp-stack', 'address-bus-ram', 'ram-data-bus', 'data-bus-alu'];
+      this.activeWires = ['addr-line-b', 'bus-addr-out', 'bus-data-out', 'data-main-c', 'data-to-alu-a'];
       this.activeBuses = ['address', 'data'];
       return;
     }
@@ -407,8 +416,8 @@ export class Cpu {
         mode === 'indirect' ? ['MEM_READ', 'MDR_LOAD', 'MAR_LOAD'] : ['MAR_LOAD'];
       this.activeWires =
         mode === 'indirect'
-          ? ['mux-address-bus', 'address-bus-ram', 'ram-data-bus', 'data-bus-mdr']
-          : ['mux-address-bus', 'address-bus-ram'];
+          ? ['ir-to-addr-node', 'addr-line-a', 'addr-line-b', 'bus-addr-out', 'bus-data-out', 'data-main-c']
+          : ['ir-to-addr-node', 'addr-line-a', 'addr-line-b', 'bus-addr-out'];
       this.activeBuses = mode === 'indirect' ? ['address', 'data'] : ['address'];
       return;
     }
@@ -420,12 +429,13 @@ export class Cpu {
     this.aluInputB = this.operandB;
     this.controlSignals = ['MEM_READ', 'MDR_LOAD', 'ALU_B_LOAD'];
     this.activeWires = [
-      'mux-address-bus',
-      'address-bus-ram',
-      'ram-data-bus',
-      'data-bus-mdr',
-      'mdr-data-bus',
-      'data-bus-alu',
+      'ir-to-addr-node',
+      'addr-line-a',
+      'addr-line-b',
+      'bus-addr-out',
+      'bus-data-out',
+      'data-main-c',
+      'data-to-alu-a',
     ];
     this.activeBuses = ['address', 'data'];
   }
@@ -441,7 +451,14 @@ export class Cpu {
     this.aluResult = outcome.result;
     this.applyFlags(outcome.flags);
     this.controlSignals = [`ALU_${op}`, 'SW_LOAD'];
-    this.activeWires = ['data-bus-alu', 'acc-sw'];
+    const wires: WireId[] = ['cu-to-alu', 'alu-to-sw'];
+    if (this.decoded.mode === 'immediate') {
+      wires.push('mux-to-alu-b');
+    } else if (op !== 'NOT' && op !== 'NEG' && op !== 'INC' && op !== 'DEC' && op !== 'PASS') {
+      // Operando desde memoria/ruta de datos ya cargado en ALU B; para PASS (LDA/POP) también llega por datos.
+      wires.push('data-to-alu-a');
+    }
+    this.activeWires = wires;
     this.activeBuses = [];
   }
 
@@ -450,30 +467,30 @@ export class Cpu {
       case 'STA':
         this.memory.write(this.effectiveAddress, this.accValue);
         this.controlSignals = ['MEM_WRITE'];
-        this.activeWires = ['acc-data-bus', 'data-bus-ram'];
+        this.activeWires = ['data-left-b', 'data-main-b', 'data-main-c', 'bus-data-out', 'addr-line-a', 'addr-line-b', 'bus-addr-out'];
         this.activeBuses = ['data', 'address'];
         return;
 
       case 'PUSH':
         this.push(this.accValue);
         this.controlSignals = ['SP_DEC', 'MEM_WRITE'];
-        this.activeWires = ['sp-stack', 'acc-data-bus', 'data-bus-ram'];
-        this.activeBuses = ['data'];
+        this.activeWires = ['data-left-b', 'data-main-b', 'data-main-c', 'bus-data-out', 'addr-line-b', 'bus-addr-out'];
+        this.activeBuses = ['data', 'address'];
         return;
 
       case 'CALL':
         this.push(this.pcValue);
         this.pcValue = this.decoded.operand;
         this.controlSignals = ['SP_DEC', 'MEM_WRITE', 'PC_LOAD'];
-        this.activeWires = ['sp-stack', 'data-bus-ram', 'pc-mux'];
-        this.activeBuses = ['data'];
+        this.activeWires = ['bus-data-out', 'addr-line-b', 'bus-addr-out', 'ir-to-addr-node', 'addr-line-a', 'pc-to-addr'];
+        this.activeBuses = ['data', 'address'];
         return;
 
       case 'RET':
         this.pcValue = this.pop();
         this.controlSignals = ['SP_INC', 'PC_LOAD'];
-        this.activeWires = ['sp-stack', 'ram-data-bus', 'pc-mux'];
-        this.activeBuses = ['data'];
+        this.activeWires = ['addr-line-b', 'bus-addr-out', 'bus-data-out', 'data-main-c', 'pc-to-addr'];
+        this.activeBuses = ['data', 'address'];
         return;
 
       case 'JMP':
@@ -484,7 +501,7 @@ export class Cpu {
       case 'JV':
         this.pcValue = this.decoded.operand;
         this.controlSignals = ['PC_LOAD'];
-        this.activeWires = ['pc-mux'];
+        this.activeWires = ['ir-to-addr-node', 'addr-line-a', 'pc-to-addr'];
         this.activeBuses = [];
         return;
 
@@ -492,7 +509,7 @@ export class Cpu {
         this.accValue = this.aluResult;
         this.spValue += WORD_BYTES;
         this.controlSignals = ['ACC_LOAD', 'SP_INC'];
-        this.activeWires = ['alu-acc', 'sp-stack'];
+        this.activeWires = ['alu-to-acc', 'data-to-alu-a'];
         this.activeBuses = [];
         return;
 
@@ -500,7 +517,7 @@ export class Cpu {
         // LDA y las operaciones de ALU: el resultado va a ACC.
         this.accValue = this.aluResult;
         this.controlSignals = ['ACC_LOAD'];
-        this.activeWires = ['alu-acc'];
+        this.activeWires = ['alu-to-acc'];
         this.activeBuses = [];
     }
   }

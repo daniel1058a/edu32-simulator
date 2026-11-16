@@ -12,9 +12,11 @@ export interface ControlBarProps {
   onAnimationsChange: (value: boolean) => void;
   running: boolean;
   halted: boolean;
+  flowPending?: boolean;
 }
 
 export default function ControlBar(props: ControlBarProps) {
+  const busy = props.running || props.halted || !!props.flowPending;
   return (
     <footer className="rounded-xl bg-gray-200 p-3 text-sm text-gray-900">
       <div className="flex flex-wrap items-end gap-4">
@@ -24,7 +26,7 @@ export default function ControlBar(props: ControlBarProps) {
             <button type="button" onClick={props.onLoadProgram} className="rounded bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700">
               Cargar programa
             </button>
-            <button type="button" onClick={props.onRun} disabled={props.running || props.halted} className="rounded bg-green-600 px-3 py-1 font-semibold text-white hover:bg-green-700 disabled:opacity-50">
+            <button type="button" onClick={props.onRun} disabled={busy} className="rounded bg-green-600 px-3 py-1 font-semibold text-white hover:bg-green-700 disabled:opacity-50">
               Ejecutar
             </button>
           </div>
@@ -32,7 +34,7 @@ export default function ControlBar(props: ControlBarProps) {
 
         <fieldset className="rounded border border-gray-400 p-2">
           <legend className="px-1 font-semibold">Instrucción</legend>
-          <button type="button" onClick={props.onStepInstruction} disabled={props.running || props.halted} className="rounded bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+          <button type="button" onClick={props.onStepInstruction} disabled={busy} className="rounded bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
             Siguiente
           </button>
         </fieldset>
@@ -43,10 +45,10 @@ export default function ControlBar(props: ControlBarProps) {
             <button type="button" onClick={props.onReset} className="rounded bg-gray-700 px-3 py-1 font-semibold text-white hover:bg-gray-800">
               Reiniciar
             </button>
-            <button type="button" onClick={props.onRun} disabled={props.running || props.halted} className="rounded bg-green-600 px-3 py-1 font-semibold text-white hover:bg-green-700 disabled:opacity-50">
+            <button type="button" onClick={props.onRun} disabled={busy} className="rounded bg-green-600 px-3 py-1 font-semibold text-white hover:bg-green-700 disabled:opacity-50">
               Ejecutar
             </button>
-            <button type="button" onClick={props.onStepMicro} disabled={props.running || props.halted} className="rounded bg-teal-600 px-3 py-1 font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
+            <button type="button" onClick={props.onStepMicro} disabled={busy} className="rounded bg-teal-600 px-3 py-1 font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
               Siguiente
             </button>
           </div>

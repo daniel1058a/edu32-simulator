@@ -224,6 +224,7 @@ describe('cpu: ciclo de micropasos (§4)', () => {
     expect(execute!.aluOp).toBe('ADD');
     expect(execute!.aluA).toBe(0);
     expect(execute!.aluB).toBe(5);
+    expect(execute!.aluResult).toBe(5);
     expect(execute!.activeWires.length).toBeGreaterThan(0);
     expect(events[0]!.aluOp).toBe('NINGUNA');
     expect(writeback!.controlSignals).toContain('ACC_LOAD');

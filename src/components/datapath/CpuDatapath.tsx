@@ -1,224 +1,336 @@
-import type { DatapathState, WireId, BusId } from '../../types/datapath';
+import { useEffect, useRef } from 'react';
+import type { ComponentId, DatapathState, FlowStage, WireId } from '../../types/datapath';
 
 export interface CpuDatapathProps {
   state: DatapathState;
+  onFlowEnd?: () => void;
+  speed?: number;
 }
-
-const COLORS = {
-  dataWire: '#06b6d4', // cian
-  addrWire: '#eab308', // amarillo
-  ctrlWire: '#ec4899', // rosa
-  dataBus: '#2563eb', // azul
-  addrBus: '#f97316', // naranja
-  ctrlBus: '#dc2626', // rojo
-  inactive: '#9ca3af',
-  panel: '#e5e7eb',
-  block: '#f3f4f6',
-  text: '#111827',
-};
 
 function fmt(value: number, binaryMode: boolean, bits = 16): string {
   if (!binaryMode) return String(value);
   return value.toString(2).padStart(bits, '0');
 }
 
-function wireColor(id: WireId): string {
-  if (id === 'ir-control') return COLORS.ctrlWire;
-  if (id === 'pc-mux' || id === 'mux-address-bus' || id === 'address-bus-ram' || id === 'sp-stack') {
-    return COLORS.addrWire;
+type WireKind = 'cyan' | 'yellow' | 'pink' | 'bus-data' | 'bus-addr' | 'bus-ctrl';
+
+const wireKind: Record<WireId, WireKind> = {
+  'data-main-a': 'cyan',
+  'data-main-b': 'cyan',
+  'data-main-c': 'cyan',
+  'data-left-a': 'cyan',
+  'data-left-b': 'cyan',
+  'data-to-ir': 'cyan',
+  'data-to-mux': 'cyan',
+  'ir-to-addr-node': 'cyan',
+  'node-to-mux': 'cyan',
+  'ir-to-cu': 'cyan',
+  'data-to-alu-a': 'cyan',
+  'mux-to-alu-b': 'cyan',
+  'alu-to-acc': 'cyan',
+  'alu-to-sw': 'cyan',
+  'pc-to-addr': 'yellow',
+  'pc-to-inc': 'yellow',
+  'inc-to-addr': 'yellow',
+  'addr-line-a': 'yellow',
+  'addr-line-b': 'yellow',
+  'addr-line-c': 'yellow',
+  'cu-to-mux': 'pink',
+  'cu-to-alu': 'pink',
+  'cu-to-ctrl': 'pink',
+  'bus-data-out': 'bus-data',
+  'bus-addr-out': 'bus-addr',
+  'bus-ctrl-out': 'bus-ctrl',
+};
+
+const strokeOf: Record<WireKind, string> = {
+  cyan: '#00ffff',
+  yellow: '#ffff00',
+  pink: '#ff8080',
+  'bus-data': '#0000ff',
+  'bus-addr': '#ff8000',
+  'bus-ctrl': '#ff0000',
+};
+
+export const WIRE_PATHS: Record<WireId, string> = {
+  'data-main-a': 'M107 97 H308',
+  'data-main-b': 'M308 97 H627',
+  'data-main-c': 'M627 97 H895',
+  'data-left-a': 'M107 97 V464',
+  'data-left-b': 'M107 464 V738 H386',
+  'data-to-ir': 'M308 97 V177',
+  'data-to-mux': 'M627 97 V346',
+  'ir-to-addr-node': 'M368 213 V296 H567',
+  'node-to-mux': 'M567 296 V346',
+  'ir-to-cu': 'M248 213 V334',
+  'data-to-alu-a': 'M107 464 H379 V514',
+  'mux-to-alu-b': 'M597 393 V514',
+  'alu-to-acc': 'M489 643 V718',
+  'alu-to-sw': 'M628 583 H778 V718',
+  'pc-to-addr': 'M741 160 H703 V296',
+  'pc-to-inc': 'M799 177 V213',
+  'inc-to-addr': 'M799 249 V296',
+  'addr-line-a': 'M567 296 H703',
+  'addr-line-b': 'M703 296 H799',
+  'addr-line-c': 'M799 296 H895',
+  'cu-to-mux': 'M319 372 H546',
+  'cu-to-alu': 'M215 405 V583 H349',
+  'cu-to-ctrl': 'M281 405 V440 H895',
+  'bus-data-out': 'M895 97 H1268',
+  'bus-addr-out': 'M895 296 H1268',
+  'bus-ctrl-out': 'M895 440 H1268',
+};
+
+export const ALL_WIRES = Object.keys(WIRE_PATHS) as WireId[];
+
+function blinkElement(el: Element | null) {
+  if (!el) return;
+  if (el instanceof HTMLElement) {
+    el.animate([{ backgroundColor: '#39ff14', offset: 0.35 }], { duration: 450, easing: 'ease-out' });
+  } else if ('animate' in el) {
+    (el as SVGElement).animate([{ fill: '#39ff14', offset: 0.35 }], { duration: 450, easing: 'ease-out' });
   }
-  return COLORS.dataWire;
 }
 
-function busColor(id: BusId): string {
-  if (id === 'data') return COLORS.dataBus;
-  if (id === 'address') return COLORS.addrBus;
-  return COLORS.ctrlBus;
+function blinkTargets(targets: ComponentId[] | undefined, svgRoot: SVGSVGElement | null, currentPc: number) {
+  if (!targets || targets.length === 0) return;
+  for (const t of targets) {
+    if (t === 'ram-row') {
+      const row = document.querySelector(`[data-ram-row="${currentPc}"]`);
+      blinkElement(row);
+    } else if (t === 'ram-panel') {
+      const panel = document.querySelector('[data-ram-panel="true"]');
+      blinkElement(panel);
+    } else if (svgRoot) {
+      const el = svgRoot.querySelector(`#${t}`);
+      blinkElement(el);
+    }
+  }
 }
 
-function Wire(props: {
-  id: WireId;
-  d: string;
-  active: boolean;
-  animations: boolean;
-  arrow?: boolean;
-}) {
-  const base = wireColor(props.id);
-  const color = props.active ? base : COLORS.inactive;
-  const width = props.active ? 3 : 1.5;
-  const opacity = props.active ? 1 : 0.45;
-  const marker = props.arrow ? 'url(#arrow)' : undefined;
+export default function CpuDatapath({ state, onFlowEnd, speed = 1 }: CpuDatapathProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const packetLayerRef = useRef<SVGGElement | null>(null);
+  const pathRefs = useRef<Record<string, SVGPathElement | null>>({});
+  const rafRef = useRef<number | null>(null);
+  const activeFlowIdRef = useRef<number>(-1);
+
+  useEffect(() => {
+    const flowId = state.flowId;
+    const prev = activeFlowIdRef.current;
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    // limpiar paquetes previos
+    if (packetLayerRef.current) packetLayerRef.current.innerHTML = '';
+
+    if (!state.animations || !state.flow || state.flow.length === 0) {
+      if (typeof onFlowEnd === 'function' && flowId !== prev) onFlowEnd();
+      activeFlowIdRef.current = flowId;
+      return;
+    }
+
+    activeFlowIdRef.current = flowId;
+    const speedFactor = Math.max(0.1, speed || 1);
+    const pxPerSec = 450 * speedFactor;
+    const stages: FlowStage[] = state.flow;
+    let cancelled = false;
+
+    const runStage = (stageIndex: number) => {
+      if (cancelled || activeFlowIdRef.current !== flowId) return;
+      if (stageIndex >= stages.length) {
+        if (typeof onFlowEnd === 'function') onFlowEnd();
+        return;
+      }
+      const stage = stages[stageIndex];
+      if (!stage || stage.length === 0) {
+        runStage(stageIndex + 1);
+        return;
+      }
+      let finished = 0;
+      const total = stage.length;
+
+      stage.forEach((lane) => {
+        const segments = lane.segments || [];
+        const lengths: number[] = [];
+        const paths: SVGPathElement[] = [];
+        for (const s of segments) {
+          const p = pathRefs.current[s.wire];
+          if (!p) {
+            lengths.push(0);
+            paths.push(null as unknown as SVGPathElement);
+          } else {
+            lengths.push(p.getTotalLength());
+            paths.push(p);
+          }
+        }
+        const totalLen = lengths.reduce((a, b) => a + b, 0);
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('width', '12');
+        rect.setAttribute('height', '12');
+        rect.setAttribute('fill', '#00ff00');
+        rect.setAttribute('stroke', '#006400');
+        rect.setAttribute('stroke-width', '1');
+        rect.setAttribute('pointer-events', 'none');
+        rect.setAttribute('x', '-100');
+        rect.setAttribute('y', '-100');
+        packetLayerRef.current?.appendChild(rect);
+
+        if (totalLen <= 0 || paths.some((p) => !p)) {
+          blinkTargets(lane.arrive, svgRef.current, state.pc);
+          rect.remove();
+          finished += 1;
+          if (finished === total) runStage(stageIndex + 1);
+          return;
+        }
+
+        let start: number | null = null;
+        const stepFrame = (ts: number) => {
+          if (cancelled || activeFlowIdRef.current !== flowId) {
+            rect.remove();
+            return;
+          }
+          if (start === null) start = ts;
+          const elapsed = (ts - start) / 1000;
+          let s = elapsed * pxPerSec;
+          if (s >= totalLen) s = totalLen;
+          // localizar segmento
+          let acc = 0;
+          let segIndex = 0;
+          let local = s;
+          for (let i = 0; i < lengths.length; i++) {
+            const L = lengths[i]!;
+            if (local <= L || i === lengths.length - 1) {
+              segIndex = i;
+              break;
+            }
+            local -= L;
+            acc += L;
+          }
+          const segInfo = segments[segIndex]!;
+          const p = paths[segIndex]!;
+          const L = lengths[segIndex]!;
+          const along = Math.max(0, Math.min(L, s - lengths.slice(0, segIndex).reduce((a, b) => a + b, 0)));
+          const dist = segInfo.reverse ? L - along : along;
+          const pt = p.getPointAtLength(dist);
+          rect.setAttribute('x', String(pt.x - 6));
+          rect.setAttribute('y', String(pt.y - 6));
+
+          if (s >= totalLen) {
+            blinkTargets(lane.arrive, svgRef.current, state.pc);
+            rect.remove();
+            finished += 1;
+            if (finished === total) runStage(stageIndex + 1);
+            return;
+          }
+          rafRef.current = requestAnimationFrame(stepFrame);
+        };
+        rafRef.current = requestAnimationFrame(stepFrame);
+      });
+    };
+
+    runStage(0);
+
+    return () => {
+      cancelled = true;
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (packetLayerRef.current) packetLayerRef.current.innerHTML = '';
+    };
+  }, [state.flowId, state.flow, state.animations, speed, state.pc, onFlowEnd]);
+
   return (
-    <path
-      data-wire={props.id}
-      d={props.d}
-      fill="none"
-      stroke={color}
-      strokeWidth={width}
-      strokeOpacity={opacity}
-      markerEnd={marker}
-    >
-      {props.active && props.animations ? (
-        <animate
-          attributeName="stroke-opacity"
-          values="1;0.35;1"
-          dur="0.8s"
-          repeatCount="indefinite"
-        />
-      ) : null}
-    </path>
-  );
-}
-
-function RegBox(props: {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  label: string;
-  value: string;
-  sub?: string;
-}) {
-  return (
-    <g>
-      <rect x={props.x} y={props.y} width={props.w} height={props.h} rx={6} fill={COLORS.block} stroke="#374151" />
-      <text x={props.x + props.w / 2} y={props.y + 16} textAnchor="middle" fontSize={12} fontWeight="bold" fill={COLORS.text}>
-        {props.label}
-      </text>
-      <text x={props.x + props.w / 2} y={props.y + 36} textAnchor="middle" fontSize={12} fontFamily="monospace" fill={COLORS.text}>
-        {props.value}
-      </text>
-      {props.sub ? (
-        <text x={props.x + props.w / 2} y={props.y + 52} textAnchor="middle" fontSize={10} fill="#4b5563">
-          {props.sub}
-        </text>
-      ) : null}
-    </g>
-  );
-}
-
-export default function CpuDatapath({ state }: CpuDatapathProps) {
-  const activeWireSet = new Set(state.activeWires);
-  const activeBusSet = new Set(state.activeBuses);
-  const w = (id: WireId) => activeWireSet.has(id);
-  const b = (id: BusId) => activeBusSet.has(id);
-  const anim = state.animations;
-
-  const busStroke = (id: BusId) => (b(id) ? busColor(id) : COLORS.inactive);
-  const busW = (id: BusId) => (b(id) ? 7 : 4);
-  const busOp = (id: BusId) => (b(id) ? 1 : 0.35);
-
-  return (
-    <section className="rounded-xl bg-gray-200 p-3 text-gray-900">
-      <h2 className="mb-2 text-lg font-bold">CPU</h2>
+    <section className="text-gray-900">
       <svg
-        viewBox="0 0 900 520"
+        ref={svgRef}
+        viewBox="40 0 1240 830"
         className="h-auto w-full"
         role="img"
         aria-label="Datapath de la CPU"
+        fontFamily="Arial, Helvetica, sans-serif"
       >
-        <defs>
-          <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
-            <path d="M0,0 L8,4 L0,8 Z" fill="context-stroke" />
-          </marker>
-        </defs>
+        <style>{`
+          .lbl{font-weight:bold;font-size:18px;fill:#000}
+          .val{font-family:Consolas,Menlo,monospace;font-size:16px;fill:#000;text-anchor:middle}
+          .busl{font-weight:bold;font-size:16px}
+          .box{fill:#e0e0e0;stroke:#333;stroke-width:1.5}
+        `}</style>
 
-        {/* Buses hacia la RAM */}
-        <g>
-          <line data-bus="address" x1="760" y1="40" x2="760" y2="480" stroke={busStroke('address')} strokeWidth={busW('address')} strokeOpacity={busOp('address')} />
-          <text x="772" y="260" fontSize={12} fontWeight="bold" fill={busColor('address')} transform="rotate(90 772 260)">ADDRESS BUS</text>
-          {b('address') && anim ? (
-            <animate xlinkHref="#addrPulse" attributeName="opacity" values="1;0.4;1" dur="0.8s" repeatCount="indefinite" />
-          ) : null}
-          <line data-bus="data" x1="810" y1="40" x2="810" y2="480" stroke={busStroke('data')} strokeWidth={busW('data')} strokeOpacity={busOp('data')} />
-          <text x="822" y="260" fontSize={12} fontWeight="bold" fill={busColor('data')} transform="rotate(90 822 260)">DATA BUS</text>
-          <line data-bus="control" x1="860" y1="40" x2="860" y2="480" stroke={busStroke('control')} strokeWidth={busW('control')} strokeOpacity={busOp('control')} />
-          <text x="872" y="260" fontSize={12} fontWeight="bold" fill={busColor('control')} transform="rotate(90 872 260)">CONTROL BUS</text>
-        </g>
+        <text className="lbl" x="477" y="48" fontSize="30" textAnchor="middle" style={{ fontSize: 30 }}>CPU</text>
+        <rect x="55" y="56" width="840" height="745" rx="42" fill="#c0c0c0" stroke="#000" strokeWidth="1.5" />
 
-        {/* Registros y bloques */}
-        <RegBox x={40} y={30} w={140} h={60} label="IR" value={state.ir} sub="Instrucción" />
-        <g>
-          <RegBox x={220} y={30} w={120} h={60} label="PC" value={fmt(state.pc, state.binaryMode)} />
-          <text x={350} y={55} fontSize={11} fill="#374151">+2</text>
-          <line x1={342} y1={60} x2={370} y2={60} stroke="#374151" strokeWidth={1.5} markerEnd="url(#arrow)" />
-          <text x={375} y={64} fontSize={10} fill="#374151">PC ← PC+2</text>
-        </g>
-
-        {/* Unidad de control / decodificador */}
-        <g>
-          <rect x={40} y={130} width={200} height={80} rx={8} fill={COLORS.block} stroke="#374151" />
-          <text x={140} y={155} textAnchor="middle" fontSize={12} fontWeight="bold" fill={COLORS.text}>Unidad de control</text>
-          <text x={140} y={172} textAnchor="middle" fontSize={11} fill={COLORS.text}>Decodificador</text>
-          <text x={140} y={195} textAnchor="middle" fontSize={10} fontFamily="monospace" fill="#374151">
-            {state.controlSignals.length ? state.controlSignals.join(', ') : '—'}
-          </text>
-        </g>
-
-        {/* MUX */}
-        <g>
-          <polygon points="280,260 360,230 360,330 280,300" fill={COLORS.block} stroke="#374151" />
-          <text x={320} y={285} textAnchor="middle" fontSize={12} fontWeight="bold" fill={COLORS.text}>MUX</text>
-        </g>
-
-        {/* ALU en trapecio */}
-        <g>
-          <polygon points="420,230 620,200 620,360 420,330" fill={COLORS.block} stroke="#374151" />
-          <text x={520} y={255} textAnchor="middle" fontSize={14} fontWeight="bold" fill={COLORS.text}>ALU</text>
-          <text x={520} y={275} textAnchor="middle" fontSize={11} fill="#374151">{state.aluOp}</text>
-          <text x={455} y={245} fontSize={10} fill="#374151">A: {fmt(state.aluA, state.binaryMode)}</text>
-          <text x={455} y={325} fontSize={10} fill="#374151">B: {fmt(state.aluB, state.binaryMode)}</text>
-        </g>
-
-        {/* ACC */}
-        <RegBox x={430} y={390} w={160} h={70} label="ACC" value={fmt(state.acc, state.binaryMode)} sub="Acumulador" />
-
-        {/* SW */}
-        <g>
-          <rect x={250} y={390} width={150} height={90} rx={6} fill={COLORS.block} stroke="#374151" />
-          <text x={325} y={410} textAnchor="middle" fontSize={12} fontWeight="bold" fill={COLORS.text}>SW</text>
-          <text x={325} y={426} textAnchor="middle" fontSize={10} fill="#374151">Palabra de estado</text>
-          {(['z', 'n', 'c', 'v'] as const).map((f, i) => (
-            <g key={f} transform={`translate(${265 + i * 34}, 438)`}>
-              <rect x={0} y={0} width={28} height={28} rx={4} fill={state.sw[f] ? '#86efac' : '#fff'} stroke="#374151" />
-              <text x={14} y={12} textAnchor="middle" fontSize={10} fontWeight="bold" fill={COLORS.text}>{f.toUpperCase()}</text>
-              <text x={14} y={24} textAnchor="middle" fontSize={11} fontFamily="monospace" fill={COLORS.text}>{state.sw[f]}</text>
-            </g>
+        <g id="wires">
+          {ALL_WIRES.map((id) => (
+            <path
+              key={id}
+              id={id}
+              data-wire={id}
+              ref={(el) => { pathRefs.current[id] = el; }}
+              d={WIRE_PATHS[id]}
+              fill="none"
+              stroke={strokeOf[wireKind[id]]}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           ))}
         </g>
 
-        {/* Cables */}
-        <g>
-          {/* PC -> MUX (dirección) */}
-          <Wire id="pc-mux" d="M280,90 L280,230" active={w('pc-mux')} animations={anim} arrow />
-          {/* MUX -> bus direcciones */}
-          <Wire id="mux-address-bus" d="M360,280 L760,280" active={w('mux-address-bus')} animations={anim} arrow />
-          {/* bus direcciones -> RAM */}
-          <Wire id="address-bus-ram" d="M760,280 L760,280" active={w('address-bus-ram')} animations={anim} />
-          {/* RAM -> bus datos */}
-          <Wire id="ram-data-bus" d="M810,320 L810,320" active={w('ram-data-bus')} animations={anim} />
-          {/* bus datos -> MDR (representado como segmento hacia IR/ALU) */}
-          <Wire id="data-bus-mdr" d="M810,150 L620,150" active={w('data-bus-mdr')} animations={anim} arrow />
-          <Wire id="mdr-data-bus" d="M620,150 L620,230" active={w('mdr-data-bus')} animations={anim} arrow />
-          {/* datos -> IR */}
-          <Wire id="data-bus-ir" d="M620,150 L180,150 L180,60" active={w('data-bus-ir')} animations={anim} arrow />
-          {/* IR -> control */}
-          <Wire id="ir-control" d="M110,90 L110,130" active={w('ir-control')} animations={anim} arrow />
-          {/* datos -> ALU B */}
-          <Wire id="data-bus-alu" d="M810,300 L620,300" active={w('data-bus-alu')} animations={anim} arrow />
-          {/* ALU -> ACC */}
-          <Wire id="alu-acc" d="M520,360 L520,390" active={w('alu-acc')} animations={anim} arrow />
-          {/* ACC -> bus datos (STA/PUSH) */}
-          <Wire id="acc-data-bus" d="M590,425 L810,425" active={w('acc-data-bus')} animations={anim} arrow />
-          {/* ACC -> SW feedback */}
-          <Wire id="acc-sw" d="M430,425 L400,425" active={w('acc-sw')} animations={anim} arrow />
-          {/* bus datos -> RAM (escritura) */}
-          <Wire id="data-bus-ram" d="M810,425 L810,425" active={w('data-bus-ram')} animations={anim} />
-          {/* SP/pila */}
-          <Wire id="sp-stack" d="M760,460 L620,460 L620,360" active={w('sp-stack')} animations={anim} arrow />
-        </g>
+        <text className="busl" x="1017" y="86" fill="#0000ff">DATA BUS</text>
+        <text className="busl" x="1001" y="284" fill="#ff8000">ADDRESS BUS</text>
+        <text className="busl" x="1002" y="428" fill="#ff0000">CONTROL BUS</text>
 
-        <text x={40} y={510} fontSize={10} fill="#374151">Cables: datos cian, direcciones amarillo, control rosa. Buses: DATA azul, ADDRESS naranja, CONTROL rojo.</text>
+        {/* IR */}
+        <text className="lbl" x="200" y="166">IR</text>
+        <rect id="box-ir" className="box" x="187" y="177" width="240" height="36" rx="6" />
+        <text id="val-ir" className="val" x="247" y="200">{state.ir}</text>
+
+        {/* PC y +2 */}
+        <text className="lbl" x="742" y="130">PC</text>
+        <rect id="box-pc" className="box" x="741" y="141" width="120" height="36" rx="6" />
+        <text id="val-pc" className="val" x="801" y="164">{fmt(state.pc, state.binaryMode)}</text>
+        <rect id="box-inc" className="box" x="741" y="213" width="120" height="36" rx="6" />
+        <text className="val" x="801" y="236">+2</text>
+
+        {/* Unidad de control */}
+        <rect id="box-cu" className="box" x="175" y="334" width="144" height="71" rx="8" />
+        <text className="lbl" x="247" y="365" textAnchor="middle">Control Unit /</text>
+        <text className="lbl" x="247" y="389" textAnchor="middle">Decoder</text>
+
+        {/* MUX */}
+        <polygon id="box-mux" className="box" points="538,346 654,346 640,393 553,393" />
+        <text className="lbl" x="596" y="377" textAnchor="middle">MUX</text>
+
+        {/* ALU */}
+        <text className="lbl" x="488" y="503" textAnchor="middle">ALU</text>
+        <polygon id="box-alu" className="box" points="308,514 467,514 488,540 509,514 668,514 593,643 385,643" />
+        <text id="val-alu-a" className="val" x="415" y="563">{fmt(state.aluA, state.binaryMode)}</text>
+        <text id="val-alu-b" className="val" x="560" y="563">{fmt(state.aluB, state.binaryMode)}</text>
+        <text id="val-alu-op" className="val" x="488" y="615" fontSize="13" style={{ fontSize: 13 }}>{state.aluOp}</text>
+
+        {/* ACC */}
+        <text className="lbl" x="388" y="708">ACC</text>
+        <rect id="box-acc" className="box" x="386" y="718" width="204" height="36" rx="6" />
+        <text id="val-acc" className="val" x="488" y="741">{fmt(state.acc, state.binaryMode)}</text>
+
+        {/* SW */}
+        <text className="lbl" x="705" y="708">SW</text>
+        <g id="box-sw">
+          <rect id="sw-z" className="box" x="705" y="718" width="36" height="36" rx="4" />
+          <rect id="sw-n" className="box" x="741" y="718" width="36" height="36" />
+          <rect id="sw-c" className="box" x="777" y="718" width="36" height="36" />
+          <rect id="sw-v" className="box" x="813" y="718" width="36" height="36" rx="4" />
+        </g>
+        <text id="val-z" className="val" x="723" y="741">{state.sw.z}</text>
+        <text id="val-n" className="val" x="759" y="741">{state.sw.n}</text>
+        <text id="val-c" className="val" x="795" y="741">{state.sw.c}</text>
+        <text id="val-v" className="val" x="831" y="741">{state.sw.v}</text>
+        <text className="lbl" x="723" y="775" textAnchor="middle">Z</text>
+        <text className="lbl" x="759" y="775" textAnchor="middle">N</text>
+        <text className="lbl" x="795" y="775" textAnchor="middle">C</text>
+        <text className="lbl" x="831" y="775" textAnchor="middle">V</text>
+
+        <g id="packet-layer" ref={packetLayerRef} />
       </svg>
     </section>
   );

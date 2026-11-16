@@ -13,8 +13,9 @@ const baseState: DatapathState = {
   aluB: 5,
   aluOp: 'PASS',
   controlSignals: ['ACC_LOAD'],
-  activeWires: ['alu-acc'],
   activeBuses: [],
+  flow: [[{ segments: [{ wire: 'alu-to-acc' }], arrive: ['box-acc'] }]],
+  flowId: 1,
   binaryMode: false,
   animations: false,
 };
@@ -36,8 +37,9 @@ describe('CpuDatapath (snapshot)', () => {
       aluB: 55,
       aluOp: 'ADD',
       controlSignals: ['MEM_READ', 'MDR_LOAD', 'ALU_B_LOAD'],
-      activeWires: ['address-bus-ram', 'ram-data-bus', 'data-bus-alu'],
       activeBuses: ['address', 'data'],
+      flow: [[{ segments: [{ wire: 'bus-addr-out' }], arrive: ['ram-row'] }]],
+      flowId: 2,
       binaryMode: true,
       animations: true,
     };

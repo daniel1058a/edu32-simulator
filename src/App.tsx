@@ -4,6 +4,7 @@ import RamPanel from './components/ram/RamPanel';
 import ControlBar from './components/controls/ControlBar';
 import CodeEditor from './components/editor/CodeEditor';
 import StackPanel from './components/stack/StackPanel';
+import AluPanel from './components/alu-panel/AluPanel';
 import { CPUProvider, EXAMPLES, useCPUActions, useCPUState } from './state/CPUContext';
 
 function TopBar() {
@@ -68,22 +69,29 @@ function Simulator() {
   const actions = useCPUActions();
 
   return (
-    <div className="flex min-h-screen flex-col gap-3 bg-gray-500 p-3">
+    <div className="flex min-h-screen flex-col gap-3 bg-gray-400 p-3">
       <TopBar />
 
-      <div className="grid flex-1 grid-cols-1 gap-3 xl:grid-cols-[1.2fr_1fr]">
-        <div className="flex flex-col gap-3">
-          <CpuDatapath state={state.datapath} />
-          <StackPanel sp={state.cpuSnapshot.sp} words={state.ramWords} binaryMode={state.binaryMode} />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-0 rounded-xl bg-gray-500 p-2 lg:flex-row lg:items-stretch">
+          <div className="min-w-0 flex-1">
+            <CpuDatapath state={state.datapath} onFlowEnd={actions.onFlowEnd} speed={state.speed} />
+          </div>
+          <div className="w-full shrink-0 lg:w-[360px]">
+            <RamPanel
+              words={state.ramWords}
+              currentAddress={state.cpuSnapshot.pc}
+              binaryMode={state.binaryMode}
+              onClear={actions.clearRam}
+              attached
+            />
+          </div>
         </div>
-        <div className="flex flex-col gap-3">
-          <RamPanel
-            words={state.ramWords}
-            currentAddress={state.cpuSnapshot.pc}
-            binaryMode={state.binaryMode}
-            onClear={actions.clearRam}
-          />
+
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
           <CodeEditor source={state.source} onChange={actions.setSource} errors={state.errors} />
+          <StackPanel sp={state.cpuSnapshot.sp} words={state.ramWords} binaryMode={state.binaryMode} />
+          <AluPanel lastEvent={state.lastEvent} />
         </div>
       </div>
 
@@ -101,6 +109,7 @@ function Simulator() {
         onAnimationsChange={actions.setAnimations}
         running={state.running}
         halted={state.halted}
+        flowPending={state.flowPending}
       />
     </div>
   );
