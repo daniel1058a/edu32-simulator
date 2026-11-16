@@ -23,21 +23,21 @@ export default function StackPanel({ sp, words, binaryMode }: StackPanelProps) {
   }
 
   return (
-    <section className="rounded-xl bg-gray-200 p-3 text-gray-900">
+    <section className="rounded-xl bg-gray-200 p-3 text-gray-900" aria-label="Pila">
       <h2 className="mb-2 text-lg font-bold">Pila</h2>
       <div className="mb-2 text-sm">
         <span className="font-semibold">SP: </span>
         <span className="font-mono">{sp}</span>
       </div>
-      <div className="max-h-48 overflow-auto rounded border border-gray-400 bg-white">
+      <div className="max-h-48 overflow-auto rounded border border-gray-400 bg-white" tabIndex={0} aria-label="Contenido de la pila">
         {entries.length === 0 ? (
           <div className="p-2 text-sm text-gray-600">Pila vacía</div>
         ) : (
           <table className="w-full border-collapse text-sm font-mono">
             <thead className="sticky top-0 bg-gray-100">
               <tr>
-                <th className="border-b border-gray-300 px-2 py-1 text-left">Dir.</th>
-                <th className="border-b border-gray-300 px-2 py-1 text-left">Valor</th>
+                <th scope="col" className="border-b border-gray-300 px-2 py-1 text-left">Dir.</th>
+                <th scope="col" className="border-b border-gray-300 px-2 py-1 text-left">Valor</th>
               </tr>
             </thead>
             <tbody>

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { microStepToDatapath } from '../adapters/microStepToDatapath';
 import { assemble, type AssemblerError, type Program } from '../core/assembler';
-import { Cpu, NO_ALU, type MicroStepEvent } from '../core/cpu';
+import { Cpu, NO_ALU, SP_INITIAL, type MicroStepEvent } from '../core/cpu';
 import { CpuFault } from '../core/fault';
 import type { PCB, ProcessState } from '../core/process';
 import { RoundRobinScheduler } from '../core/scheduler';
@@ -23,9 +23,10 @@ import sumaArreglo from '../examples/suma-arreglo.asm?raw';
 import sumaSimple from '../examples/suma-simple.asm?raw';
 import aluDesbordamiento from '../examples/alu-desbordamiento.asm?raw';
 import aluAcarreo from '../examples/alu-acarreo.asm?raw';
-import aluDesplazamientos from '../examples/alu-desplazamientos.asm?raw';
-import aluRotaciones from '../examples/alu-rotaciones.asm?raw';
+import procesoCalculo from '../examples/proceso-calculo.asm?raw';
+import procesoEspera from '../examples/proceso-espera.asm?raw';
 
+/** Ejemplos precargados: 4 casos del capítulo 5, 2 de ALU y 2 de procesos. */
 export const EXAMPLES: Readonly<Record<string, string>> = {
   'suma-simple': sumaSimple,
   'bucle-contador': bucleContador,
@@ -33,8 +34,8 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
   'suma-arreglo': sumaArreglo,
   'alu-desbordamiento': aluDesbordamiento,
   'alu-acarreo': aluAcarreo,
-  'alu-desplazamientos': aluDesplazamientos,
-  'alu-rotaciones': aluRotaciones,
+  'proceso-calculo': procesoCalculo,
+  'proceso-espera': procesoEspera,
 };
 
 /** Intervalo base del temporizador de ejecución (ms). */
@@ -62,6 +63,7 @@ export interface CpuState {
   running: boolean;
   halted: boolean;
   flowPending: boolean;
+  stackInitial: number;
   scheduler: SchedulerUiState;
 }
 
@@ -78,6 +80,8 @@ export interface CpuActions {
   reset: () => void;
   clearRam: () => void;
   loadExample: (name: string) => void;
+  loadProgramFile: (source: string, name?: string) => void;
+  setStackInitial: (value: number) => void;
   onFlowEnd: () => void;
   schedulerCreateFromExample: (name: string) => void;
   schedulerSetQuantum: (q: number) => void;
@@ -97,6 +101,7 @@ type StateAction =
   | { type: 'setRunning'; running: boolean }
   | { type: 'setHalted'; halted: boolean }
   | { type: 'setFlowPending'; flowPending: boolean }
+  | { type: 'setStackInitial'; value: number }
   | { type: 'setScheduler'; scheduler: SchedulerUiState };
 
 const CpuStateContext = createContext<CpuState | null>(null);
@@ -210,6 +215,8 @@ function reducer(state: CpuState, action: StateAction): CpuState {
       return { ...state, halted: action.halted, running: action.halted ? false : state.running };
     case 'setFlowPending':
       return { ...state, flowPending: action.flowPending };
+    case 'setStackInitial':
+      return { ...state, stackInitial: action.value };
     case 'setScheduler':
       return { ...state, scheduler: action.scheduler };
     default:
@@ -241,6 +248,7 @@ export function CPUProvider({ children }: { children: ReactNode }) {
       running: false,
       halted: false,
       flowPending: false,
+      stackInitial: SP_INITIAL,
       scheduler: { processes: [], readyQueue: [], currentPid: null, quantum: 3, gantt: [] },
     };
   });
@@ -438,6 +446,31 @@ export function CPUProvider({ children }: { children: ReactNode }) {
         cpuRef.current.loadProgram(result.words);
         dispatch({ type: 'setErrors', errors: [] });
         dispatch({ type: 'setFlowPending', flowPending: false });
+        dispatch({
+          type: 'sync',
+          snapshot: cpuRef.current.snapshot,
+          halted: cpuRef.current.halted,
+          running: false,
+          ramWords: snapshotRam(cpuRef.current),
+        });
+      },
+      loadProgramFile(source: string) {
+        pause();
+        dispatch({ type: 'setSource', source });
+        dispatch({ type: 'setErrors', errors: [] });
+        dispatch({ type: 'setAssembleResult', result: null });
+      },
+      setStackInitial(value: number) {
+        pause();
+        const clamped = Number.isFinite(value) ? Math.max(0, Math.min(254, Math.trunc(value))) : SP_INITIAL;
+        const even = clamped % 2 === 0 ? clamped : clamped - 1;
+        cpuRef.current = new Cpu({ spInitial: even });
+        schedulerRef.current = null;
+        dispatch({ type: 'setStackInitial', value: even });
+        dispatch({ type: 'setErrors', errors: [] });
+        dispatch({ type: 'setFlowPending', flowPending: false });
+        dispatch({ type: 'setAssembleResult', result: null });
+        dispatch({ type: 'setScheduler', scheduler: { processes: [], readyQueue: [], currentPid: null, quantum: 3, gantt: [] } });
         dispatch({
           type: 'sync',
           snapshot: cpuRef.current.snapshot,

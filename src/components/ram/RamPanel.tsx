@@ -20,16 +20,17 @@ export default function RamPanel({ words, currentAddress, binaryMode, onClear, a
   return (
     <section
       data-ram-panel="true"
+      aria-label="Memoria RAM"
       className={`flex h-full flex-col bg-gray-200 p-3 text-gray-900 ${attached ? 'rounded-r-xl rounded-l-none border-l-0' : 'rounded-xl'}`}
     >
       <h2 className="mb-2 text-lg font-bold">RAM</h2>
-      <div className="overflow-auto rounded border border-gray-400 bg-white" style={{ maxHeight: `${18 * 2}rem` }}>
+      <div className="overflow-auto rounded border border-gray-400 bg-white" style={{ maxHeight: `${18 * 2}rem` }} tabIndex={0} aria-label="Tabla de memoria RAM">
         <table className="w-full border-collapse text-sm font-mono">
           <thead className="sticky top-0 bg-gray-100">
             <tr>
-              <th className="border-b border-gray-300 px-2 py-1 text-left text-orange-600">Dir.</th>
-              <th className="border-b border-gray-300 px-2 py-1 text-left">Valor</th>
-              <th className="border-b border-gray-300 px-2 py-1 text-left text-gray-600">Instrucción</th>
+              <th scope="col" className="border-b border-gray-300 px-2 py-1 text-left text-orange-600">Dir.</th>
+              <th scope="col" className="border-b border-gray-300 px-2 py-1 text-left">Valor</th>
+              <th scope="col" className="border-b border-gray-300 px-2 py-1 text-left text-gray-600">Instrucción</th>
             </tr>
           </thead>
           <tbody>
@@ -54,7 +55,8 @@ export default function RamPanel({ words, currentAddress, binaryMode, onClear, a
       <button
         type="button"
         onClick={onClear}
-        className="mt-2 self-start rounded bg-gray-700 px-3 py-1 text-sm font-semibold text-white hover:bg-gray-800"
+        className="mt-2 self-start rounded bg-gray-700 px-3 py-1 text-sm font-semibold text-white hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-900"
+        aria-label="Vaciar memoria RAM"
       >
         VACIAR
       </button>

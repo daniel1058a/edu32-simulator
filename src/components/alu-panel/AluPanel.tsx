@@ -3,17 +3,22 @@ import type { MicroStepEvent } from '../../core/cpu';
 import { ALU_OPS } from '../../core/alu';
 import { OPCODES } from '../../core/isa';
 import { EXAMPLES, useCPUActions } from '../../state/CPUContext';
+import aluDesbordamiento from '../../examples/alu-desbordamiento.asm?raw';
+import aluAcarreo from '../../examples/alu-acarreo.asm?raw';
+import aluDesplazamientos from '../../examples/alu-desplazamientos.asm?raw';
+import aluRotaciones from '../../examples/alu-rotaciones.asm?raw';
 
 export interface AluPanelProps {
   lastEvent: MicroStepEvent | null;
 }
 
-const ALU_EXAMPLES = [
-  'alu-desbordamiento',
-  'alu-acarreo',
-  'alu-desplazamientos',
-  'alu-rotaciones',
-] as const;
+const ALU_EXAMPLES: Readonly<Record<string, string>> = {
+  'alu-desbordamiento': aluDesbordamiento,
+  'alu-acarreo': aluAcarreo,
+  'alu-desplazamientos': aluDesplazamientos,
+  'alu-rotaciones': aluRotaciones,
+  ...(EXAMPLES['alu-desbordamiento'] ? {} : {}),
+};
 
 function toHex16(value: number): string {
   return `0x${(value & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
@@ -135,10 +140,14 @@ export default function AluPanel({ lastEvent }: AluPanelProps) {
   const result = execEvent ? resultForEvent(execEvent) : null;
   const flags = execEvent ? execEvent.snapshot.sw : null;
 
-  const availableAluExamples = useMemo(
-    () => ALU_EXAMPLES.filter((name) => EXAMPLES[name] !== undefined),
-    [],
-  );
+  const availableAluExamples = useMemo(() => Object.keys(ALU_EXAMPLES), []);
+
+  const loadAluExample = (name: string) => {
+    const source = ALU_EXAMPLES[name];
+    if (!source) return;
+    actions.setSource(source);
+    actions.assemble(source);
+  };
 
   return (
     <section className="rounded-xl bg-gray-200 p-3 text-gray-900">
@@ -215,7 +224,7 @@ export default function AluPanel({ lastEvent }: AluPanelProps) {
             className="rounded bg-gray-700 px-2 py-1 font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
             disabled={!selectedExample}
             onClick={() => {
-              if (selectedExample) actions.loadExample(selectedExample);
+              if (selectedExample) loadAluExample(selectedExample);
             }}
           >
             Cargar ejemplo

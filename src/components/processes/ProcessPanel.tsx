@@ -37,23 +37,28 @@ export default function ProcessPanel(props: ProcessPanelProps) {
   const exampleNames = useMemo(() => Object.keys(EXAMPLES), []);
 
   return (
-    <div className="rounded-xl bg-gray-200 p-3 text-sm text-gray-900">
+    <section className="rounded-xl bg-gray-200 p-3 text-sm text-gray-900" aria-label="Panel de procesos">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h3 className="font-bold">Procesos</h3>
-        <select
-          className="rounded border border-gray-400 bg-white px-1 py-0.5"
-          value={example}
-          onChange={(e) => setExample(e.target.value)}
-        >
-          <option value="">Ejemplo...</option>
-          {exampleNames.map((name) => (
-            <option key={name} value={name}>{name}</option>
-          ))}
-        </select>
+        <label className="flex items-center gap-1">
+          <span className="sr-only">Ejemplo para proceso</span>
+          <select
+            aria-label="Seleccionar ejemplo para crear proceso"
+            className="rounded border border-gray-400 bg-white px-1 py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            value={example}
+            onChange={(e) => setExample(e.target.value)}
+          >
+            <option value="">Ejemplo...</option>
+            {exampleNames.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
-          className="rounded bg-blue-600 px-2 py-1 text-white hover:bg-blue-700 disabled:opacity-50"
+          className="rounded bg-blue-600 px-2 py-1 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-800 disabled:opacity-50"
           disabled={!example}
+          aria-label="Crear proceso desde ejemplo seleccionado"
           onClick={() => { if (example) { onCreateFromExample(example); setExample(''); } }}
         >
           Crear proceso
@@ -63,13 +68,14 @@ export default function ProcessPanel(props: ProcessPanelProps) {
           <input
             type="number"
             min={1}
-            className="w-16 rounded border border-gray-400 px-1 py-0.5"
+            className="w-16 rounded border border-gray-400 px-1 py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-600"
             value={quantum}
+            aria-label="Quantum de planificación"
             onChange={(e) => onSetQuantum(Number(e.target.value) || 1)}
           />
         </label>
-        <button type="button" className="rounded bg-gray-300 px-2 py-1 hover:bg-gray-400" onClick={onStep}>Paso instrucción</button>
-        <button type="button" className="rounded bg-gray-300 px-2 py-1 hover:bg-gray-400" onClick={onTick}>Tick</button>
+        <button type="button" className="rounded bg-gray-300 px-2 py-1 hover:bg-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-600" onClick={onStep} aria-label="Ejecutar paso de instrucción del planificador">Paso instrucción</button>
+        <button type="button" className="rounded bg-gray-300 px-2 py-1 hover:bg-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-600" onClick={onTick} aria-label="Avanzar tick del planificador">Tick</button>
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -133,6 +139,6 @@ export default function ProcessPanel(props: ProcessPanelProps) {
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
