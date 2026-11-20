@@ -31,6 +31,8 @@ El simulador de acumulador de 16 bits anterior sigue disponible con `?modo=acumu
 
 ## Documentación y pruebas
 
+- [Informe técnico y académico del MVP en Markdown](docs/MVP.md)
+- [Informe académico en Word](docs/EDU32_Documentacion_MVP.docx)
 - [ISA y programa de referencia](docs/ISA.md)
 - [Microarquitectura y contrato de eventos](docs/MICROARCHITECTURE.md)
 - [Controles, buses e inspectores](docs/VISUALIZATION.md)
