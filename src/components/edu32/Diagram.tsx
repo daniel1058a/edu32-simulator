@@ -105,8 +105,9 @@ export default function Diagram({
     title: string, value: string, caption?: string,
   ) {
     return node(id, <>
-      <rect className="node-body" x={x} y={y} width={width} height={height} rx="9" />
-      <text className="node-title" x={x + 15} y={y + 24}>{title}</text>
+      <rect className="node-body" x={x} y={y} width={width} height={height} />
+      <rect className="node-titlebar" x={x + 3} y={y + 3} width={width - 6} height="25" />
+      <text className="node-title" x={x + 11} y={y + 21}>{title}</text>
       <text className="node-value" x={x + 15} y={y + 49}>{value}</text>
       {caption && <text className="node-caption" x={x + 15} y={y + 69}>{caption}</text>}
     </>);
@@ -124,7 +125,7 @@ export default function Diagram({
       <svg className="cpu-diagram" viewBox="0 0 980 555" aria-label="Diagrama interactivo de la CPU EDU-32">
         <defs>
           <pattern id="board-grid" width="18" height="18" patternUnits="userSpaceOnUse">
-            <circle cx="1" cy="1" r="1" fill="#25354a" opacity=".65" />
+            <circle cx="1" cy="1" r=".85" fill="#929e96" opacity=".47" />
           </pattern>
         </defs>
         <rect width="980" height="555" fill="url(#board-grid)" />
@@ -157,8 +158,9 @@ export default function Diagram({
         {mux('writeback', '270,509 354,509 354,539 270,539', 312, 529, 'MUX WB')}
 
         {node('registers', <>
-          <rect className="node-body" x="38" y="286" width="186" height="112" rx="9" />
-          <text className="node-title" x="53" y="310">Banco de registros</text>
+          <rect className="node-body" x="38" y="286" width="186" height="112" />
+          <rect className="node-titlebar" x="41" y="289" width="180" height="25" />
+          <text className="node-title" x="49" y="307">Banco de registros</text>
           <text className="node-caption" x="53" y="331">R0–R15 · 32 bits</text>
           <line className="node-divider" x1="53" x2="209" y1="343" y2="343" />
           <text className="node-caption" x="53" y="367">R1</text>
@@ -175,14 +177,15 @@ export default function Diagram({
           <text className="node-value" x="584" y="447" textAnchor="middle">{alu?.op ?? '—'}</text>
         </>)}
         <g aria-label="Resultado de ALU">
-          <rect className="node-body result-body" x="530" y="490" width="108" height="49" rx="7" />
+          <rect className="node-body result-body" x="530" y="490" width="108" height="49" />
           <text className="node-caption" x="584" y="507" textAnchor="middle">Resultado ALU</text>
           <text className="node-value result-value" x="584" y="527" textAnchor="middle">{alu ? hex(alu.result) : '—'}</text>
         </g>
 
         {node('flags', <>
-          <rect className="node-body" x="759" y="428" width="198" height="73" rx="9" />
-          <text className="node-title" x="774" y="451">Banderas</text>
+          <rect className="node-body" x="759" y="428" width="198" height="73" />
+          <rect className="node-titlebar" x="762" y="431" width="192" height="25" />
+          <text className="node-title" x="770" y="449">Banderas</text>
           {FLAG_ORDER.map((flag, index) => (
             <text key={flag} className={`node-caption ${frame.flags[flag] ? 'flag-set' : ''}`} x={775 + index * 43} y="480">
               {flag} {Number(frame.flags[flag])}
