@@ -1,6 +1,41 @@
-node_modules
-dist
-dist-ssr
+# Dependencias, compilación y resultados de pruebas
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vite/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Configuración privada y credenciales locales
+.env
+.env.*
+!.env.example
 *.local
-npm-debug.log*
+.npmrc
+.netrc
+.aws/
+.ssh/
+credentials.json
+secrets.json
+id_rsa*
+id_ed25519*
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+
+# Archivos temporales, editores y sistema operativo
+*.log
+*.tmp
+*.swp
+~$*
+.edu32-doc-qa/
+.edu32-capture.cjs
 .DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
