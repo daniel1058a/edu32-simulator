@@ -11,6 +11,7 @@
  */
 
 import type { Program } from './assembler';
+import { observedSignals, type TraceSignal } from './traceSignals';
 import {
   CODE_START,
   DATA_START,
@@ -112,6 +113,25 @@ export interface MicroTrace extends StepTrace {
   micro: string;
   address: number;
   transfers: Transfer[];
+  before: CpuSnapshot;
+  after: CpuSnapshot;
+  signals: readonly TraceSignal[];
+}
+
+export interface CpuSnapshot {
+  readonly session: number;
+  readonly sequence: number;
+  readonly phase: CpuPhase;
+  readonly status: CpuStatus;
+  readonly fault: Readonly<CpuFault> | null;
+  readonly instructions: number;
+  readonly pc: number;
+  readonly sp: number;
+  readonly ir: number;
+  readonly mar: number;
+  readonly mdr: number;
+  readonly flags: Readonly<CpuFlags>;
+  readonly registers: readonly number[];
 }
 
 interface PendingRegWrite {
@@ -147,6 +167,8 @@ export class CPU {
   private statusValue: CpuStatus = 'RUNNING';
   private faultValue: CpuFault | null = null;
   private instructionCountValue = 0;
+  private session = 0;
+  private sequence = 0;
   private microIndex = 0;
 
   /** Copia del programa cargado para poder repetir `reset()`. */
@@ -208,6 +230,8 @@ export class CPU {
     this.statusValue = 'RUNNING';
     this.faultValue = null;
     this.instructionCountValue = 0;
+    this.session += 1;
+    this.sequence = 0;
     this.clearInstructionState();
   }
 
@@ -220,7 +244,7 @@ export class CPU {
     if (this.statusValue !== 'RUNNING') return this.stoppedTrace();
     const trace: StepTrace = { phase: this.phaseValue, microOps: [] };
     do {
-      const { microOps, phase, micro, address, transfers, ...details } = this.stepMicro(Infinity);
+      const { microOps, phase, micro, address, transfers, before, after, signals, ...details } = this.stepMicro(Infinity);
       trace.microOps.push(...microOps);
       Object.assign(trace, details);
     } while (this.phaseValue === trace.phase && this.statusValue === 'RUNNING');
@@ -239,6 +263,7 @@ export class CPU {
 
   /** Ejecuta una microoperación y emite únicamente las transferencias de ese reloj. */
   stepMicro(maxInstructions = MAX_DEFAULT_STEPS): MicroTrace {
+    const before = this.snapshot();
     const phase = this.phaseValue;
     const index = this.microIndex;
     const prefix = { FETCH: 'F', DECODE: 'D', EXECUTE: 'E', WRITEBACK: 'W' }[phase];
@@ -269,9 +294,18 @@ export class CPU {
           break;
       }
       this.microIndex = this.phaseValue === phase ? index + 1 : 0;
+      this.sequence += 1;
     }
 
-    return { ...trace, micro, address: this.instructionPc, transfers };
+    return {
+      ...trace,
+      micro,
+      address: this.instructionPc,
+      transfers,
+      before,
+      after: this.snapshot(),
+      signals: observedSignals(trace, transfers),
+    };
   }
 
   /** Ejecuta hasta HALT, FAULT o hasta agotar `maxSteps`. */
@@ -865,6 +899,25 @@ export class CPU {
   // -----------------------------------------------------------------------
   // Getters de estado
   // -----------------------------------------------------------------------
+
+  /** Estado público en el límite del micropaso. La RAM permanece en el motor. */
+  snapshot(): CpuSnapshot {
+    return {
+      session: this.session,
+      sequence: this.sequence,
+      phase: this.phase,
+      status: this.status,
+      fault: this.fault,
+      instructions: this.instructionCount,
+      pc: this.pc,
+      sp: this.sp,
+      ir: this.ir,
+      mar: this.mar,
+      mdr: this.mdr,
+      flags: this.flags,
+      registers: this.registers,
+    };
+  }
 
   get pc(): number {
     return this.pcValue;

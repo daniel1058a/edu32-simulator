@@ -8,17 +8,8 @@ export function captureFrame(
   current: readonly MicroTrace[] = [],
 ) {
   return {
-    pc: cpu.pc,
-    sp: cpu.sp,
-    ir: cpu.ir,
-    mar: cpu.mar,
-    mdr: cpu.mdr,
-    flags: cpu.flags,
-    registers: cpu.registers,
-    status: cpu.status,
-    fault: cpu.fault,
-    instructions: cpu.instructionCount,
-    phase: cpu.phase,
+    ...(last?.after ?? cpu.snapshot()),
+    before: last?.before ?? null,
     last,
     current,
   };

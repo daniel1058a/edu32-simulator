@@ -1,6 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { FLAG_ORDER } from '../../core/edu32/isa';
-import { NODES, type NodeId } from './Diagram';
+import type { NodeId } from './Diagram';
 import { hex, instructionDetails, type SimulatorFrame } from './simulatorView';
 
 const DESCRIPTIONS: Partial<Record<NodeId, string>> = {
@@ -27,7 +27,7 @@ function Values({ rows }: { rows: ReadonlyArray<readonly [string, string | numbe
   );
 }
 
-function InspectorContent({ target, frame }: { target: NodeId; frame: SimulatorFrame }) {
+export default function Inspector({ target, frame }: { target: NodeId; frame: SimulatorFrame }) {
   const { decoded, alu, regReads, regWrites, control } = instructionDetails(frame);
   switch (target) {
     case 'decoder':
@@ -106,38 +106,4 @@ function InspectorContent({ target, frame }: { target: NodeId; frame: SimulatorF
       return <><p>{DESCRIPTIONS[target]}</p>{values}</>;
     }
   }
-}
-
-export default function Inspector({
-  target, frame, onClose,
-}: {
-  target: NodeId;
-  frame: SimulatorFrame;
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-
-  return (
-    <dialog
-      className="edu-dialog"
-      ref={dialog}
-      aria-labelledby="inspect-title"
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) event.currentTarget.close();
-      }}
-    >
-      <article>
-        <header className="inspect-header">
-          <h2 id="inspect-title">{NODES[target]}</h2>
-          <button type="button" className="button icon-button" aria-label="Cerrar inspector" onClick={() => dialog.current?.close()}>×</button>
-        </header>
-        <div className="inspect-body"><InspectorContent target={target} frame={frame} /></div>
-      </article>
-    </dialog>
-  );
 }

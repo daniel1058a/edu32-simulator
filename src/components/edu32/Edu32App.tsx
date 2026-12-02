@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { assemble, type AssemblerError } from '../../core/edu32/assembler';
 import { CPU, type CpuFaultCode, type CpuPhase } from '../../core/edu32/cpu';
 import { WORD_SIZE } from '../../core/edu32/isa';
 import factorial from '../../examples/edu32-factorial.asm?raw';
-import Diagram, { type NodeId } from './Diagram';
+import Diagram from './Diagram';
+import Explorer, { type Exploration } from './Explorer';
+import { useReducedMotion } from './FlowLayer';
 import Icon from './Icon';
-import Inspector from './Inspector';
 import MemoryPanel from './MemoryPanel';
 import ProgramEditor from './ProgramEditor';
 import { advanceFrame, captureFrame, hex } from './simulatorView';
@@ -16,7 +17,6 @@ if (!demo.ok) throw new Error('El ejemplo del factorial debe ensamblar sin error
 const demoProgram = demo.program;
 
 const PHASES: CpuPhase[] = ['FETCH', 'DECODE', 'EXECUTE', 'WRITEBACK'];
-const SPEEDS = [0.5, 1, 2, 4, 8];
 const FAULT_MESSAGES: Record<CpuFaultCode, string> = {
   DIV_BY_ZERO: 'División por cero',
   INVALID_OPCODE: 'Código de operación inválido',
@@ -37,12 +37,20 @@ export default function Edu32App() {
   const [errors, setErrors] = useState<AssemblerError[]>([]);
   const [mode, setMode] = useState<Mode>('paused');
   const [speed, setSpeed] = useState(2);
-  const [inspector, setInspector] = useState<NodeId | null>(null);
+  const [showValues, setShowValues] = useState(false);
+  const [completed, setCompleted] = useState<string>();
+  const reducedMotion = useReducedMotion();
+  const [exploration, setExploration] = useState<Exploration | null>(null);
+  const [pauseOnExplore, setPauseOnExplore] = useState(true);
+  const inspectionTrigger = useRef<SVGGElement | null>(null);
   const dirty = source !== loadedSource;
-  const duration = 550 / speed;
   const canAdvance = !dirty && frame.status === 'RUNNING';
   const running = mode !== 'paused';
   const last = frame.last;
+  const batch = `${frame.session}-${frame.sequence}`;
+  const busy = !reducedMotion && !!last?.transfers.length && completed !== batch;
+  const finish = useCallback(() => setCompleted(batch), [batch]);
+  const flowSettings = { speed, reducedMotion, showValues };
   const phase = last?.phase ?? frame.phase;
   const activeLine = last && !dirty ? program.instructions[last.address / WORD_SIZE]?.line : undefined;
   const status = frame.status === 'FAULT' ? 'Fallo'
@@ -59,10 +67,14 @@ export default function Edu32App() {
   }, [cpu, frame, mode]);
 
   useEffect(() => {
-    if (!running || !canAdvance) return;
-    const timer = window.setTimeout(tick, duration);
+    if (!running || !canAdvance || busy) return;
+    const timer = window.setTimeout(tick, Math.max(30, 120 / speed));
     return () => window.clearTimeout(timer);
-  }, [canAdvance, duration, running, tick]);
+  }, [busy, canAdvance, running, speed, tick]);
+
+  useEffect(() => {
+    if (exploration === null) inspectionTrigger.current?.focus();
+  }, [exploration]);
 
   function load(text: string) {
     setMode('paused');
@@ -107,7 +119,7 @@ export default function Edu32App() {
             <button className="button" type="button" disabled={running || !canAdvance} title="Ejecutar hasta el final de la instrucción" onClick={() => setMode('instruction')}>
               <Icon name="step" />Instrucción
             </button>
-            <button className="button" type="button" disabled={running || !canAdvance} onClick={tick}>
+            <button className="button" type="button" disabled={running || !canAdvance || busy} onClick={tick}>
               <Icon name="micro" />Micropaso
             </button>
             <button className="button reset-button" type="button" onClick={() => {
@@ -118,11 +130,26 @@ export default function Edu32App() {
               <Icon name="reset" />Reiniciar
             </button>
           </div>
-          <label className="speed-control">
-            Velocidad
-            <select value={speed} onChange={(event) => setSpeed(Number(event.currentTarget.value))}>
-              {SPEEDS.map((value) => <option key={value} value={value}>{value.toLocaleString('es')}×</option>)}
-            </select>
+          <div className="flow-settings">
+            <label className="speed-control">
+              Velocidad de animación
+              <input type="range" min={0.5} max={8} step={0.5} value={speed}
+                aria-valuetext={`${speed.toLocaleString('es')}×`}
+                onChange={(event) => setSpeed(event.currentTarget.valueAsNumber)} />
+              <output>{speed.toLocaleString('es')}×</output>
+            </label>
+            <label className="explore-setting">
+              <input type="checkbox" checked={showValues} onChange={(event) => setShowValues(event.currentTarget.checked)} />
+              Mostrar valores en las conexiones
+            </label>
+          </div>
+          <label className="explore-setting">
+            <input type="checkbox" checked={pauseOnExplore} onChange={(event) => {
+              const pause = event.currentTarget.checked;
+              setPauseOnExplore(pause);
+              if (pause && exploration) setMode('paused');
+            }} />
+            Pausar al explorar
           </label>
         </div>
 
@@ -132,7 +159,9 @@ export default function Edu32App() {
           </p>
         )}
 
-        <div className="edu-workspace">
+        {exploration && <Explorer location={exploration} frame={frame} onNavigate={setExploration} flowSettings={flowSettings} />}
+
+        <div className="edu-workspace" hidden={exploration !== null}>
           <section className="work-panel diagram-panel" aria-labelledby="diagram-title">
             <header className="panel-heading diagram-heading">
               <h2 id="diagram-title">Ruta de datos</h2>
@@ -140,6 +169,7 @@ export default function Edu32App() {
                 <span className="bus-data">Datos</span>
                 <span className="bus-address">Direcciones</span>
                 <span className="bus-control">Control</span>
+                <span className="bus-clock" title="Disponible donde se modela el reloj, como en el laboratorio">Reloj</span>
               </div>
             </header>
             <div className="phase-bar">
@@ -151,9 +181,10 @@ export default function Edu32App() {
               <span className="instruction-counter"><b>{frame.instructions}</b> {frame.instructions === 1 ? 'instrucción' : 'instrucciones'}</span>
             </div>
 
-            <Diagram frame={frame} duration={duration} serial={`${frame.instructions}-${last?.micro ?? 'inicio'}`} onInspect={(target) => {
-              setMode('paused');
-              setInspector(target);
+            <Diagram frame={frame} settings={flowSettings} serial={batch} onComplete={finish} onInspect={(target, trigger) => {
+              if (pauseOnExplore) setMode('paused');
+              inspectionTrigger.current = trigger;
+              setExploration({ component: target });
             }} />
 
             <div className="trace-panel">
@@ -190,7 +221,6 @@ export default function Edu32App() {
         </div>
       </main>
 
-      {inspector && <Inspector target={inspector} frame={frame} onClose={() => setInspector(null)} />}
     </div>
   );
 }

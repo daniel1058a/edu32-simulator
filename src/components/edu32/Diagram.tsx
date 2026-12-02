@@ -1,6 +1,8 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { TransferPath } from '../../core/edu32/cpu';
 import { FLAG_ORDER } from '../../core/edu32/isa';
+import { transferKind } from '../../core/edu32/traceSignals';
+import FlowLayer, { type FlowSettings } from './FlowLayer';
 import { hex, instructionDetails, type SimulatorFrame } from './simulatorView';
 
 export const NODES = {
@@ -23,55 +25,55 @@ export const NODES = {
 } as const;
 
 export type NodeId = keyof typeof NODES;
-type Bus = 'data' | 'address' | 'control';
-type Route = { bus: Bus; line: string; nodes: NodeId[] };
+type Route = { line: string; nodes: NodeId[] };
 
 const ROUTES: Record<TransferPath, Route> = {
-  'pc-mar': { bus: 'address', line: 'M170 104 H305', nodes: ['pc', 'addressMux', 'mar'] },
-  'mar-ram': { bus: 'address', line: 'M437 104 H748', nodes: ['mar', 'ram'] },
-  'ram-mdr': { bus: 'data', line: 'M748 130 H730 V206 H695', nodes: ['ram', 'mdr'] },
-  'mdr-ram': { bus: 'data', line: 'M695 231 H720 V144 H748', nodes: ['mdr', 'ram'] },
-  'mdr-ir': { bus: 'data', line: 'M550 206 H465', nodes: ['mdr', 'ir'] },
-  'increment-pc': { bus: 'address', line: 'M38 486 H25 V169 H94 V144', nodes: ['nextPc', 'pcMux', 'pc'] },
-  'ir-decoder': { bus: 'data', line: 'M380 259 V287', nodes: ['ir', 'decoder'] },
-  'decoder-control': { bus: 'control', line: 'M473 307 H759', nodes: ['decoder', 'control'] },
-  'decoder-registers': { bus: 'control', line: 'M305 315 H224', nodes: ['decoder', 'registers'] },
-  'register-a': { bus: 'data', line: 'M224 365 H477 V402 H519', nodes: ['registers', 'alu'] },
-  'register-b': { bus: 'data', line: 'M155 398 V434 H312', nodes: ['registers', 'operandMux'] },
-  'immediate-mux': { bus: 'data', line: 'M355 363 V416', nodes: ['decoder', 'operandMux'] },
-  'mux-alu': { bus: 'data', line: 'M399 434 H528', nodes: ['operandMux', 'alu'] },
-  'control-mux': { bus: 'control', line: 'M759 340 H712 V470 H371 V452', nodes: ['control', 'operandMux'] },
-  'control-alu': { bus: 'control', line: 'M759 352 H699 V411 H647', nodes: ['control', 'alu'] },
-  'control-ram': { bus: 'control', line: 'M870 288 V163', nodes: ['control', 'ram'] },
-  'alu-mar': { bus: 'address', line: 'M641 436 H709 V158 H264 V104 H305', nodes: ['alu', 'addressMux', 'mar'] },
-  'sp-mar': { bus: 'address', line: 'M170 222 H239 V104 H305', nodes: ['sp', 'addressMux', 'mar'] },
-  'registers-mdr': { bus: 'data', line: 'M224 339 H253 V270 H665 V259', nodes: ['registers', 'mdr'] },
-  'pc-mdr': { bus: 'data', line: 'M103 66 V33 H622 V182', nodes: ['pc', 'mdr'] },
-  'alu-result': { bus: 'data', line: 'M584 468 V490', nodes: ['alu'] },
-  'alu-writeback': { bus: 'data', line: 'M530 514 H354', nodes: ['alu', 'writeback'] },
-  'mdr-writeback': { bus: 'data', line: 'M610 259 V281 H494 V532 H354', nodes: ['mdr', 'writeback'] },
-  'writeback-registers': { bus: 'data', line: 'M270 523 H109 V398', nodes: ['writeback', 'registers'] },
-  'result-flags': { bus: 'data', line: 'M638 514 H739 V466 H759', nodes: ['alu', 'flags'] },
-  'flags-control': { bus: 'control', line: 'M878 428 V366', nodes: ['flags', 'control'] },
-  'decoder-branch': { bus: 'address', line: 'M305 343 H275 V496 H176', nodes: ['decoder', 'nextPc'] },
-  'pc-branch': { bus: 'address', line: 'M38 86 H13 V512 H38', nodes: ['pc', 'nextPc'] },
-  'branch-pc': { bus: 'address', line: 'M38 523 H19 V160 H94 V144', nodes: ['nextPc', 'pcMux', 'pc'] },
-  'mdr-pc': { bus: 'address', line: 'M550 235 H487 V266 H201 V174 H94 V144', nodes: ['mdr', 'pcMux', 'pc'] },
+  'pc-mar': { line: 'M170 104 H305', nodes: ['pc', 'addressMux', 'mar'] },
+  'mar-ram': { line: 'M437 104 H748', nodes: ['mar', 'ram'] },
+  'ram-mdr': { line: 'M748 130 H730 V206 H695', nodes: ['ram', 'mdr'] },
+  'mdr-ram': { line: 'M695 231 H720 V144 H748', nodes: ['mdr', 'ram'] },
+  'mdr-ir': { line: 'M550 206 H465', nodes: ['mdr', 'ir'] },
+  'increment-pc': { line: 'M38 486 H25 V169 H94 V144', nodes: ['nextPc', 'pcMux', 'pc'] },
+  'ir-decoder': { line: 'M380 259 V287', nodes: ['ir', 'decoder'] },
+  'decoder-control': { line: 'M473 307 H759', nodes: ['decoder', 'control'] },
+  'decoder-registers': { line: 'M305 315 H224', nodes: ['decoder', 'registers'] },
+  'register-a': { line: 'M224 365 H477 V402 H519', nodes: ['registers', 'alu'] },
+  'register-b': { line: 'M155 398 V434 H312', nodes: ['registers', 'operandMux'] },
+  'immediate-mux': { line: 'M355 363 V416', nodes: ['decoder', 'operandMux'] },
+  'mux-alu': { line: 'M399 434 H528', nodes: ['operandMux', 'alu'] },
+  'control-mux': { line: 'M759 340 H712 V470 H371 V452', nodes: ['control', 'operandMux'] },
+  'control-alu': { line: 'M759 352 H699 V411 H647', nodes: ['control', 'alu'] },
+  'control-ram': { line: 'M870 288 V163', nodes: ['control', 'ram'] },
+  'alu-mar': { line: 'M641 436 H709 V158 H264 V104 H305', nodes: ['alu', 'addressMux', 'mar'] },
+  'sp-mar': { line: 'M170 222 H239 V104 H305', nodes: ['sp', 'addressMux', 'mar'] },
+  'registers-mdr': { line: 'M224 339 H253 V270 H665 V259', nodes: ['registers', 'mdr'] },
+  'pc-mdr': { line: 'M103 66 V33 H622 V182', nodes: ['pc', 'mdr'] },
+  'alu-result': { line: 'M584 468 V490', nodes: ['alu'] },
+  'alu-writeback': { line: 'M530 514 H354', nodes: ['alu', 'writeback'] },
+  'mdr-writeback': { line: 'M610 259 V281 H494 V532 H354', nodes: ['mdr', 'writeback'] },
+  'writeback-registers': { line: 'M270 523 H109 V398', nodes: ['writeback', 'registers'] },
+  'result-flags': { line: 'M638 514 H739 V466 H759', nodes: ['alu', 'flags'] },
+  'flags-control': { line: 'M878 428 V366', nodes: ['flags', 'control'] },
+  'decoder-branch': { line: 'M305 343 H275 V496 H176', nodes: ['decoder', 'nextPc'] },
+  'pc-branch': { line: 'M38 86 H13 V512 H38', nodes: ['pc', 'nextPc'] },
+  'branch-pc': { line: 'M38 523 H19 V160 H94 V144', nodes: ['nextPc', 'pcMux', 'pc'] },
+  'mdr-pc': { line: 'M550 235 H487 V266 H201 V174 H94 V144', nodes: ['mdr', 'pcMux', 'pc'] },
 };
 
-const routeEntries = Object.entries(ROUTES);
+const routeEntries = Object.keys(ROUTES) as TransferPath[];
 
-function startMotion(node: SVGAnimationElement | null) {
-  node?.beginElement();
+export function routeTouches(path: TransferPath, node: NodeId) {
+  return ROUTES[path].nodes.includes(node);
 }
 
 export default function Diagram({
-  frame, duration, serial, onInspect,
+  frame, settings, serial, onComplete, onInspect,
 }: {
   frame: SimulatorFrame;
-  duration: number;
+  settings: FlowSettings;
   serial: string;
-  onInspect: (id: NodeId) => void;
+  onComplete: () => void;
+  onInspect: (id: NodeId, trigger: SVGGElement) => void;
 }) {
   const { alu, decoded, control } = instructionDetails(frame);
   const transfers = frame.last?.transfers ?? [];
@@ -81,7 +83,7 @@ export default function Diagram({
   function inspectKey(event: KeyboardEvent<SVGGElement>, id: NodeId) {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
-    onInspect(id);
+    onInspect(id, event.currentTarget);
   }
 
   function node(id: NodeId, children: ReactNode) {
@@ -91,7 +93,7 @@ export default function Diagram({
         role="button"
         tabIndex={0}
         aria-label={NODES[id]}
-        onClick={() => onInspect(id)}
+        onClick={(event) => onInspect(id, event.currentTarget)}
         onKeyDown={(event) => inspectKey(event, id)}
       >
         <title>Inspeccionar {NODES[id].toLowerCase()}</title>
@@ -130,16 +132,23 @@ export default function Diagram({
         </defs>
         <rect width="980" height="555" fill="url(#board-grid)" />
         <g fill="none" strokeLinejoin="round" aria-hidden="true">
-          {routeEntries.map(([id, route]) => (
-            <path key={id} className={`diagram-wire bus-${route.bus}`} d={route.line} />
-          ))}
-          {transfers.map(({ path }) => (
-            <path key={path} className={`diagram-wire wire-active bus-${ROUTES[path].bus}`} d={ROUTES[path].line} />
+          {routeEntries.map((id) => (
+            <path key={id} className={`diagram-wire bus-${transferKind(id)}`} d={ROUTES[id].line} />
           ))}
         </g>
+        {transfers.length > 0 && <FlowLayer key={serial} settings={settings} onComplete={onComplete} routes={
+          transfers.map(({ path, value }) => ({
+            id: path, path: ROUTES[path].line, kind: transferKind(path),
+            value: typeof value === 'string' || value < 0 ? String(value) : transferKind(path) === 'address' ? hex(value, 4) : hex(value),
+          }))
+        } />}
 
-        <text className="bus-label bus-address" x="546" y="93">DIRECCIONES</text>
-        <text className="bus-label bus-control" x="560" y="298">SEÑALES DE CONTROL</text>
+        {!settings.showValues && (
+          <g aria-hidden="true">
+            <text className="bus-label bus-address" x="546" y="93">DIRECCIONES</text>
+            <text className="bus-label bus-control" x="560" y="298">SEÑALES DE CONTROL</text>
+          </g>
+        )}
         <text className="port-label" x="491" y="395">A</text>
         <text className="port-label" x="491" y="426">B</text>
 
@@ -193,16 +202,6 @@ export default function Diagram({
           ))}
         </>)}
 
-        <g aria-hidden="true" pointerEvents="none" key={serial}>
-          {transfers.map(({ path }) => {
-            const route = ROUTES[path];
-            return (
-              <circle key={path} className={`bus-pulse bus-${route.bus}`} r="4.5">
-                <animateMotion ref={startMotion} path={route.line} begin="indefinite" dur={`${Math.max(duration * .88, 70)}ms`} fill="freeze" />
-              </circle>
-            );
-          })}
-        </g>
       </svg>
     </div>
   );
