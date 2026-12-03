@@ -3,12 +3,13 @@ import type { SignalKind, SignalValue } from '../../core/edu32/traceSignals';
 import { NODES, routeTouches, type NodeId } from './Diagram';
 import Inspector from './Inspector';
 import CircuitExplorer, { circuits, type CircuitId } from './CircuitExplorer';
+import AluExplorer from './AluExplorer';
 import type { FlowSettings } from './FlowLayer';
 import { hex, type SimulatorFrame } from './simulatorView';
 
 export interface Exploration {
   readonly component: NodeId;
-  readonly circuit?: CircuitId;
+  readonly circuit?: CircuitId | 'aluWord';
   readonly gate?: string;
 }
 
@@ -68,7 +69,8 @@ export default function Explorer({ location, frame, onNavigate, flowSettings }: 
   const { component, circuit, gate } = location;
   const heading = useRef<HTMLHeadingElement>(null);
   const available = availableCircuits[component];
-  const title = gate ?? (circuit ? circuits[circuit].title : NODES[component]);
+  const circuitTitle = circuit === 'aluWord' ? 'ALU digital de 32 bits' : circuit ? circuits[circuit].title : undefined;
+  const title = gate ?? circuitTitle ?? NODES[component];
   const parent = gate ? { component, circuit } : circuit ? { component } : null;
 
   useEffect(() => {
@@ -90,20 +92,26 @@ export default function Explorer({ location, frame, onNavigate, flowSettings }: 
             ? <button className="button small-button" type="button" onClick={() => onNavigate({ component })}>{NODES[component]}</button>
             : <span aria-current="page">{NODES[component]}</span>}</li>
           {circuit && <li>{gate
-            ? <button className="button small-button" type="button" onClick={() => onNavigate({ component, circuit })}>{circuits[circuit].title}</button>
-            : <span aria-current="page">{circuits[circuit].title}</span>}</li>}
+            ? <button className="button small-button" type="button" onClick={() => onNavigate({ component, circuit })}>{circuitTitle}</button>
+            : <span aria-current="page">{circuitTitle}</span>}</li>}
           {gate && <li><span aria-current="page">{gate}</span></li>}
         </ol>
         <button className="button small-button" type="button" onClick={() => onNavigate(parent)}>Volver al nivel anterior</button>
       </nav>
 
       <div className="explorer-body inspect-body">
-        {circuit ? <CircuitExplorer key={circuit} circuitId={circuit} gate={gate} frame={frame} flowSettings={flowSettings} onInspect={({ id }) =>
+        {circuit === 'aluWord' ? <AluExplorer frame={frame} gate={gate} flowSettings={flowSettings}
+          onInspect={(id) => onNavigate({ component, circuit, gate: id })} />
+          : circuit ? <CircuitExplorer key={circuit} circuitId={circuit} gate={gate} frame={frame} flowSettings={flowSettings} onInspect={({ id }) =>
           onNavigate({ component, circuit, gate: id })} /> : (
           <>
             <Inspector target={component} frame={frame} />
-            {available && <button type="button" className="button" onClick={() =>
-              onNavigate({ component, circuit: available })}>{circuits[available].title}</button>}
+            <div className="circuit-tools">
+              {(component === 'alu' || component === 'flags') && <button type="button" className="button"
+                onClick={() => onNavigate({ component, circuit: 'aluWord' })}>ALU digital de 32 bits</button>}
+              {available && <button type="button" className="button" onClick={() =>
+                onNavigate({ component, circuit: available })}>{circuits[available].title}</button>}
+            </div>
             <ObservedSignals component={component} frame={frame} />
           </>
         )}

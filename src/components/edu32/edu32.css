@@ -424,6 +424,23 @@
 .trace-detail p, .signal-readout li { margin-top: 6px; overflow-wrap: anywhere; }
 .signal-readout code { font-family: var(--mono); }
 .circuit-view { display: grid; gap: 12px; }
+.alu-explorer .circuit-tools input:not([type="checkbox"]) { width: 13ch; background: var(--paper); border: 1px solid var(--border); padding: 5px; font-family: var(--mono); }
+.alu-explorer [aria-invalid="true"] { color: var(--error); }
+.alu-flags-input { display: flex; gap: 13px; font-size: 13px; }
+.alu-flags-input legend { margin-bottom: 4px; }
+.alu-selector { font-size: 13px; }
+.alu-selector ul { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 4px; }
+.alu-selector li { padding: 4px 7px; border: 1px solid var(--border); }
+.alu-selector [aria-current] { background: #dbeae7; color: var(--accent); font-weight: 700; }
+.alu-word { display: grid; grid-template-columns: repeat(32, minmax(28px, 1fr)); gap: 2px; overflow-x: auto; padding: 2px; }
+.alu-word .button { display: grid; gap: 1px; padding: 4px 2px; font: 12px var(--mono); }
+.alu-word .button span { font-size: 9px; color: var(--muted); }
+.alu-word .button[aria-pressed="true"] { background: #d4e8e4; outline: 2px solid var(--accent); outline-offset: -2px; }
+.alu-bit-circuit { display: grid; gap: 8px; }
+.alu-bit-circuit h3 { font-weight: 700; font-size: 14px; }
+.alu-flag-table { max-width: 720px; font-size: 13px; text-align: left; }
+.alu-flag-table caption { text-align: left; font-weight: 700; padding-block: 4px; }
+.alu-flag-table :is(th, td) { border-bottom: 1px solid var(--border); padding: 4px 6px; }
 .circuit-tools { font-size: 13px; }
 .circuit-tools label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .circuit-tools select { min-height: 32px; border: 1px solid var(--border); background: var(--paper); padding-inline: 8px; }

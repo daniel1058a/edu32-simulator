@@ -28,7 +28,7 @@ function zeroInputs(id: CircuitId) {
   return Object.fromEntries(Object.keys(circuits[id].circuit.inputs).map((port) => [port, 0]));
 }
 
-function GateDetails({ node, stage, bit, clock }: {
+export function GateDetails({ node, stage, bit, clock }: {
   node: CircuitNode;
   stage?: CircuitStage;
   bit: number | null;

@@ -10,7 +10,8 @@ Actualizado el 2 de diciembre de 2026. La línea base es `v0.1.0-mvp` (`a8bd409`
 | F0 · Auditoría técnica | Completada. El [informe F0](EDU32_AUDIT.md) documenta el motor, el inventario, las trazas, la animación y las dependencias de las fases siguientes. |
 | F1 · Infraestructura jerárquica | Completada en `develop` según el alcance revisado. [Entrega y verificación de F1](docs/F1.md). |
 | F1.5 · Animaciones y flujo de datos | Completada en `develop`. [Comportamiento y verificación](docs/F1.5.md). |
-| F2 · ALU y banderas | Pendiente de aprobación. |
+| F2 · ALU y banderas | Completada en `develop`. [Modelo, validación y uso](docs/F2.md). |
+| F3 · Registros y almacenamiento | Pendiente de aprobación. |
 | Inspectores internos, ejemplos, lógica digital e historial de ejecución | Propuestas del [roadmap](docs/ROADMAP.md) pendientes de alcance y aprobación. |
 | Caché, pipeline y múltiples núcleos | Propuestas históricas del roadmap excluidas por las directrices vigentes, junto con FPU y simulación de transistores. |
 
@@ -39,7 +40,7 @@ Actualizado el 2 de diciembre de 2026. La línea base es `v0.1.0-mvp` (`a8bd409`
 
 ## Limitaciones y pendientes
 
-F2 requiere aprobación antes de comenzar. El historial reversible corresponde a F7.
+F3 requiere aprobación antes de comenzar. El historial reversible corresponde a F7.
 
 ## Cierre de F0
 
@@ -60,3 +61,9 @@ F2 requiere aprobación antes de comenzar. El historial reversible corresponde a
 - El datapath y los circuitos DFF y sumador comparten una capa SVG de iluminación progresiva. El control de velocidad modifica la presentación y las transferencias de un micropaso comparten un lote.
 - El modo automático espera a que termine el lote. Pausar conserva el micropaso y deja llegar las transferencias activas. Reiniciar o cargar un programa cancela el lote anterior. El reloj se anima en el laboratorio a partir de su nivel evaluado.
 - Pasaron el chequeo de tipos, la compilación y 262 pruebas en 17 archivos. El factorial se verificó en el navegador con R2 = 120, 25 instrucciones y 200 micropasos. [Comprobaciones manuales y límites](docs/F1.5.md).
+
+## Cierre de F2
+
+- El modelo digital cubre las 23 instrucciones de EDU-32 que seleccionan una operación de ALU. Presenta la propagación de acarreo, las operaciones lógicas, los desplazamientos, el producto, la división y la selección de resultado.
+- La vista abre cualquier bit, muestra las puertas y compara resultado y banderas con E1 y con W1 cuando está disponible. El laboratorio usa operandos y banderas independientes de la ejecución.
+- TypeScript, la compilación y 291 pruebas en 18 archivos pasaron. Se añadieron 29 casos de validación, con entradas límite y seudoaleatorias reproducibles contrastadas con el motor. [Verificación y comprobaciones manuales](docs/F2.md).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { observeFullAdder } from '../src/components/edu32/circuitObservation';
+import { observeAlu, observeFullAdder } from '../src/components/edu32/circuitObservation';
 import { advanceFrame, captureFrame } from '../src/components/edu32/simulatorView';
 import { assemble } from '../src/core/edu32/assembler';
 import { CPU } from '../src/core/edu32/cpu';
@@ -13,6 +13,28 @@ function cpuFor(source: string) {
 }
 
 describe('capturas y circuitos en la ejecución EDU-32', () => {
+  it('conserva la operación de E1 y añade las banderas confirmadas al llegar a W1', () => {
+    const cpu = cpuFor('ADD R1, R0, R0\nHALT');
+    let frame = captureFrame(cpu);
+    for (let i = 0; i < 6; i++) frame = advanceFrame(cpu, frame);
+    expect(observeAlu(frame)).toBeNull();
+    frame = advanceFrame(cpu, frame);
+    expect(observeAlu(frame)).toMatchObject({
+      operation: 'ADD', sequence: 7, a: 0, b: 0, before: { Z: false }, expected: { result: 0, flags: { Z: true } },
+    });
+    expect(observeAlu(frame)?.committed).toBeUndefined();
+    frame = advanceFrame(cpu, frame);
+    expect(observeAlu(frame)).toMatchObject({ sequence: 7, committed: { Z: true } });
+  });
+
+  it('recupera los operandos de D2 si la división por cero no emite una salida de ALU', () => {
+    const cpu = cpuFor('LI R1, -7\nDIV R2, R1, R0\nHALT');
+    let frame = captureFrame(cpu);
+    while (frame.status === 'RUNNING') frame = advanceFrame(cpu, frame);
+    expect(observeAlu(frame)).toMatchObject({ operation: 'DIV', a: 0xfffffff9, b: 0, expected: { fault: 'DIV_BY_ZERO' } });
+    expect(frame.last?.alu).toBeUndefined();
+  });
+
   it('encadena estados anteriores/posteriores, conserva transferencias y distingue fase y sesión', () => {
     const cpu = cpuFor('ADDI R1, R0, -1\nHALT');
     const initial = captureFrame(cpu);
