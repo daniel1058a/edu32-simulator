@@ -10,7 +10,10 @@ describe('tiempo de presentación EDU-32', () => {
   it('adapta la duración a la longitud y conserva los límites de tiempo', () => {
     expect(flowDuration(300, 2)).toBeGreaterThan(flowDuration(22, 2));
     expect(flowDuration(22, 8)).toBe(115);
-    expect(flowDuration(1200, 0.5)).toBe(1600);
+    expect(flowDuration(1200, 0.5)).toBe(3200);
+    expect(flowDuration(300, 0.125)).toBe(flowDuration(300, 0.25) * 2);
+    expect(flowDuration(300, 0.25)).toBe(flowDuration(300, 0.5) * 2);
+    expect(flowDuration(300, 0.5)).toBe(flowDuration(300, 1) * 2);
   });
 
   it('continúa desde la misma posición al cambiar velocidad y se detiene al llegar', () => {

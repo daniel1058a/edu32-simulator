@@ -1,109 +1,66 @@
-import type { ReactNode } from 'react';
-import { FLAG_ORDER } from '../../core/edu32/isa';
-import type { NodeId } from './Diagram';
+import { FLAG_ORDER, decode, instructionFields } from '../../core/edu32/isa';
+import { routeTouches, type NodeId } from './Diagram';
 import { hex, instructionDetails, type SimulatorFrame } from './simulatorView';
-
-const DESCRIPTIONS: Partial<Record<NodeId, string>> = {
-  pc: 'El PC contiene la dirección de la próxima instrucción. En FETCH avanza cuatro bytes. Un salto tomado lo actualiza durante WRITEBACK.',
-  mar: 'MAR mantiene la dirección de la palabra que se va a leer o escribir en RAM.',
-  mdr: 'MDR mantiene la palabra transferida entre la memoria y la CPU.',
-  ir: 'IR conserva la palabra de 32 bits de la instrucción que se está ejecutando.',
-  sp: 'SP apunta a la cima de la pila. La pila crece hacia direcciones menores en palabras de cuatro bytes.',
-  ram: 'Los 64 KiB de RAM contienen código, datos y pila. Las palabras de 32 bits se almacenan en orden little-endian.',
-  addressMux: 'Selecciona la dirección que recibe MAR. Las entradas provienen del PC, la ALU o SP.',
-  operandMux: 'Selecciona la segunda entrada de la ALU entre el dato del banco de registros y el inmediato.',
-  writeback: 'Selecciona el resultado de la ALU o el valor de MDR para escribir en el registro destino.',
-  nextPc: 'Calcula PC + 4 en FETCH y PC siguiente + desplazamiento × 4 para un salto relativo.',
-  pcMux: 'Selecciona el PC secuencial, el destino de un salto o la dirección de retorno que entrega MDR.',
-};
-
-function Values({ rows }: { rows: ReadonlyArray<readonly [string, string | number]> }) {
-  return (
-    <dl className="inspect-values">
-      {rows.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
-      ))}
-    </dl>
-  );
-}
+import FocusedInspector from './FocusedInspector';
 
 export default function Inspector({ target, frame }: { target: NodeId; frame: SimulatorFrame }) {
+  const focused = ['registers', 'alu', 'control'].includes(target);
+  if (focused) return <FocusedInspector target={target} frame={frame} />;
   const { decoded, alu, regReads, regWrites, control } = instructionDetails(frame);
+  const active = frame.last?.transfers.some(t => routeTouches(t.path, target));
+  const flags = (v: typeof frame.flags) => FLAG_ORDER.map(f => `${f}=${Number(v[f])}`).join(' ');
+  let labels: string[] = [], values: string[] = [], note = '';
+  let branch = false;
   switch (target) {
-    case 'decoder':
-      if (!decoded) return <p>Avanza hasta DECODE para ver los campos del IR.</p>;
-      return (
-        <>
-          <p><strong>{decoded.mnemonic}</strong> · Formato {decoded.fmt} · <code>{hex(frame.ir)}</code></p>
-          <div className="bit-fields" aria-label="Campos de la palabra de 32 bits">
-            {decoded.fields.map(({ name, high, low, bits }, index) => (
-              <div key={name} style={{ flexGrow: bits.length }} className={`bit-field field-${index}`}>
-                <span>{high}–{low}</span>
-                <b>{name}</b>
-                <code>{bits}</code>
-              </div>
-            ))}
-          </div>
-          <Values rows={decoded.fields.map(({ name, value }) => [name, value])} />
-        </>
-      );
     case 'alu':
-      if (!alu) return <p>Los operandos y el resultado aparecen al ejecutar una instrucción que utiliza la ALU.</p>;
-      return (
-        <>
-          <p>Operación seleccionada <strong className="operation-tag">{alu.op}</strong></p>
-          <Values rows={[
-            ['Operando A', `${alu.a | 0} · ${hex(alu.a)}`],
-            ['Operando B', `${alu.b | 0} · ${hex(alu.b)}`],
-            ['Resultado', `${alu.result | 0} · ${hex(alu.result)}`],
-            ['Banderas de salida', FLAG_ORDER.map((flag) => `${flag}=${Number(alu.flags[flag])}`).join('  ')],
-          ]} />
-        </>
-      );
+      branch = true;
+      labels = ['Entrada A', 'Entrada B', 'Operación ALU', 'Resultado', 'Banderas de salida'];
+      values = [alu ? hex(alu.a) : '—', alu ? hex(alu.b) : '—', alu?.op ?? '—', alu ? hex(alu.result) : '—', alu ? flags(alu.flags) : '—'];
+      note = `Banderas almacenadas: ${flags(frame.flags)}. Operandos y resultado disponibles cuando el motor los calcula.`;
+      break;
     case 'registers':
-      return (
-        <>
-          <Values rows={[
-            ['Lecturas', regReads?.map(({ port, reg, value }) => `${port} ← ${reg} (${value | 0})`).join(' · ') || '—'],
-            ['Escrituras', regWrites?.map(({ reg, old, new: value }) => `${reg}: ${old | 0} → ${value | 0}`).join(' · ') || '—'],
-          ]} />
-          <table className="inspect-registers">
-            <thead><tr><th>Registro</th><th>Hexadecimal</th><th>Decimal con signo</th></tr></thead>
-            <tbody>
-              {frame.registers.map((value, index) => {
-                const reg = `R${index}`;
-                const written = regWrites?.some((entry) => entry.reg === reg);
-                const read = regReads?.some((entry) => entry.reg === reg);
-                return (
-                  <tr key={reg} className={written ? 'register-written' : read ? 'register-read' : undefined}>
-                    <th scope="row">{reg} {written ? '· Escritura' : read ? '· Lectura' : ''}</th>
-                    <td>{hex(value)}</td><td>{value | 0}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </>
-      );
-    case 'control':
-      return control
-        ? <Values rows={Object.entries(control).map(([name, value]) => [name, typeof value === 'boolean' ? Number(value) : value])} />
-        : <p>Las señales de la instrucción aparecen en DECODE.</p>;
-    case 'flags':
-      return <Values rows={FLAG_ORDER.map((flag) => [flag, Number(frame.flags[flag])])} />;
-    default: {
-      let values: ReactNode;
-      if (target === 'pc' || target === 'mar' || target === 'mdr' || target === 'ir' || target === 'sp') {
-        values = <Values rows={[[target.toUpperCase(), hex(frame[target])]]} />;
-      }
-      if (target === 'ram' && frame.last?.memAccess) {
-        const { kind, addr, value } = frame.last.memAccess;
-        values = <Values rows={[
-          ['Acceso del micropaso', kind === 'R' ? 'Lectura' : 'Escritura'],
-          ['Dirección', hex(addr, 4)], ['Palabra', hex(value)],
-        ]} />;
-      }
-      return <><p>{DESCRIPTIONS[target]}</p>{values}</>;
+      branch = true;
+      labels = ['Selección rs1 / rs2', 'Entrada de escritura D', 'Banco R0–R15', 'Salida A', 'Salida B'];
+      values = [decoded ? `${decoded.rs1 ?? '—'} / ${decoded.rs2 ?? '—'}` : '—', regWrites?.map(r => `${r.reg} ← ${hex(r.new)}`).join(' · ') || 'Sin escritura', '16 × 32 bits', ...['A','B'].map(p => regReads?.filter(r => r.port === p).map(r => `${r.reg}: ${hex(r.value)}`).join('') || '—')];
+      note = 'Dos puertos leen operandos; D escribe en el registro seleccionado. R0 siempre conserva cero.';
+      break;
+    case 'ram': {
+      const access = frame.last?.memAccess;
+      labels = ['MAR · dirección', `RAM [${hex(access?.addr ?? frame.mar, 4)}]`, 'MDR · dato'];
+      values = [hex(frame.mar, 4), access ? hex(access.value) : 'Sin acceso', hex(frame.mdr)];
+      note = `${access ? access.kind === 'R' ? 'Lectura: RAM → MDR.' : 'Escritura: MDR → RAM.' : 'Sin acceso en este micropaso.'} 64 KiB · little-endian.`;
+      break;
     }
+    case 'control':
+      labels = ['Entrada IR', 'Decodificación de opcode', 'Señales hacia componentes'];
+      values = [hex(frame.ir), `${(frame.ir >>> 26).toString(2).padStart(6,'0')} · ${decoded?.mnemonic ?? '—'}`, frame.last?.phase ?? 'En espera'];
+      note = 'Las señales de la instrucción y las transferencias activas provienen del motor.';
+      break;
+    case 'pc': {
+      const before = frame.last?.before.pc ?? frame.pc;
+      labels = ['Dirección anterior', 'Incremento +4', 'PC actual'];
+      values = [hex(before,4), hex(before + 4,4), hex(frame.pc,4)];
+      note = `F4 confirma +4. W1 confirma saltos y retornos. Actualización real: ${hex(before,4)} → ${hex(frame.pc,4)}.`;
+      break;
+    }
+    case 'ir':
+      labels = ['Recepción desde MDR', 'IR · 32 bits almacenados', 'Salida a control'];
+      values = [hex(frame.mdr), hex(frame.ir), decode(frame.ir).mnemonic ?? '—'];
+      note = 'F3 recibe y almacena los 32 bits. IR conserva la palabra durante la ejecución.';
   }
+  const positions = branch ? [[20,20],[20,140],[280,80],[540,20],[540,140]] : [[20,80],[280,80],[540,80]];
+  const wires = branch ? ['M220 55 H250 V115 H280','M220 175 H250 V115 H280','M480 115 H510 V55 H540','M480 115 H510 V175 H540'] : ['M220 115 H280', target === 'ram' && frame.last?.memAccess?.kind === 'W' ? 'M540 115 H480' : 'M480 115 H540'];
+  return <>
+    <div className="functional-board"><svg viewBox="0 0 760 230" role="img" aria-label={`Diagrama funcional de ${target}`}>
+      <defs><marker id="functional-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="currentColor" /></marker></defs>
+      {wires.map((d,i) => <path key={i} d={d} className={`functional-wire ${active ? 'is-active' : ''}`} markerEnd="url(#functional-arrow)" />)}
+      {labels.map((label,i) => { const [x,y] = positions[i]; return <g key={label} className={`functional-block ${active ? 'is-active' : ''}`}>
+        <rect x={x} y={y} width="200" height="70" /><text x={x+100} y={y+24} textAnchor="middle">{label}</text>
+        <foreignObject x={x+6} y={y+32} width="188" height="36"><div className="functional-value">{values[i]}</div></foreignObject>
+      </g>; })}
+    </svg></div><p>{note}</p>
+    {target === 'registers' && <div className="register-map" aria-label="Registros R0 a R15">{frame.registers.map((v,i) => <div key={i} className={regWrites?.some(r => r.reg === `R${i}`) ? 'register-written' : regReads?.some(r => r.reg === `R${i}`) ? 'register-read' : ''}><b>R{i}</b><code>{hex(v)}</code><span>{v|0}</span></div>)}</div>}
+    {target === 'control' && <div className="control-signals">{control ? Object.entries(control).filter(([k,v]) => k === 'ALUOp' || v === true).map(([k,v]) => <span key={k}>{k}: {v === true ? 'Activa' : String(v)}</span>) : 'En espera de DECODE.'}</div>}
+    {target === 'ir' && <div className="bit-fields" aria-label="Campos de los 32 bits">{instructionFields(decode(frame.ir)).map((f,i) => <div key={f.name} className={`bit-field field-${i}`} style={{flexGrow:f.bits.length}}><span>{f.high}–{f.low}</span><b>{f.name}</b><code>{f.bits}</code></div>)}</div>}
+  </>;
 }

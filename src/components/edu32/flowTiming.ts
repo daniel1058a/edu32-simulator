@@ -27,7 +27,7 @@ export function measureFlow(path: string) {
 }
 
 export function flowDuration(length: number, speed: number) {
-  return Math.min(1600, Math.max(115, (330 + 1.1 * length) / speed));
+  return Math.max(115, Math.min(1600, 330 + 1.1 * length) / speed);
 }
 
 export function advanceFlow(progress: number, delta: number, duration: number) {

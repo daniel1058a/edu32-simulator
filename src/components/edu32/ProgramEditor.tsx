@@ -1,4 +1,6 @@
 import { useRef } from 'react';
+import suma from '../../examples/edu32-suma.asm?raw';
+import factorial from '../../examples/edu32-factorial.asm?raw';
 import type { AssemblerError } from '../../core/edu32/assembler';
 import { INSTRUCTION_BY_MNEMONIC, PSEUDO_BY_MNEMONIC } from '../../core/edu32/isa';
 
@@ -26,7 +28,7 @@ export default function ProgramEditor({
   dirty: boolean;
   onChange: (source: string) => void;
   onAssemble: () => void;
-  onExample: () => void;
+  onExample: (source: string) => void;
 }) {
   const gutter = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLDivElement>(null);
@@ -36,7 +38,10 @@ export default function ProgramEditor({
     <section className="work-panel editor-panel" aria-labelledby="editor-title">
       <header className="panel-heading">
         <h2 id="editor-title">Programa</h2>
-        <button className="button small-button" type="button" onClick={onExample} title="Restaurar el ejemplo de la ISA">Factorial de 5</button>
+        <div className="example-buttons">
+          <button className="button small-button" type="button" onClick={() => onExample(suma)}>Suma</button>
+          <button className="button small-button" type="button" onClick={() => onExample(factorial)}>Factorial</button>
+        </div>
       </header>
       <div className="editor-frame">
         <div aria-hidden="true" className="editor-gutter" ref={gutter}>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { assemble } from '../src/core/edu32/assembler';
 import { CPU } from '../src/core/edu32/cpu';
 import factorial from '../src/examples/edu32-factorial.asm?raw';
+import { decode, instructionFields } from '../src/core/edu32/isa';
 
 function cpuFor(source: string) {
   const assembled = assemble(source);
@@ -10,6 +11,20 @@ function cpuFor(source: string) {
 }
 
 describe('micropasos EDU-32', () => {
+  it('conserva los campos R, I y J de instrucciones ensambladas', () => {
+    const result = assemble('LI R1, 5\nADD R3, R1, R2\nJMP fin\nNOP\nfin: HALT');
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    for (const [index, lengths, values] of [
+      [0, [6, 4, 4, 18], [16, 1, 0, 5]],
+      [1, [6, 4, 4, 4, 14], [2, 3, 1, 2, 0]],
+      [2, [6, 26], [32, 1]],
+    ] as const) {
+      const fields = instructionFields(decode(result.program.instructions[index].word));
+      expect(fields.map(({ bits }) => bits.length)).toEqual(lengths);
+      expect(fields.map(({ value }) => value)).toEqual(values);
+      expect(fields.map(({ bits }) => bits).join('')).toHaveLength(32);
+    }
+  });
   it('separa MAR, MDR, IR y el incremento de PC', () => {
     const cpu = cpuFor(factorial);
     expect(cpu.stepMicro().transfers).toContainEqual({ path: 'pc-mar', value: 0 });
@@ -55,6 +70,8 @@ describe('micropasos EDU-32', () => {
     expect(targets).toEqual([8, 8, 8, 8, 28]);
     expect(cpu.status).toBe('HALTED');
     expect(cpu.getRegister(2)).toBe(120);
+    expect(cpu.instructionCount).toBe(25);
+    expect(cpu.pc).toBe(0x0020);
   });
 
   it('emite la dirección efectiva antes de escribir RAM y conserva el dato en MDR', () => {

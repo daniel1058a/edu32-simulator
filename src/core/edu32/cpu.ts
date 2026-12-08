@@ -146,6 +146,7 @@ type PendingMemory =
 
 const REGISTER_COUNT = 16;
 const MAX_DEFAULT_STEPS = 100000;
+export const MICRO_HISTORY_LIMIT = 512;
 
 function hex(value: number, width = 4): string {
   return (value >>> 0).toString(16).toUpperCase().padStart(width, '0');
@@ -153,6 +154,39 @@ function hex(value: number, width = 4): string {
 
 /** CPU EDU-32 con ejecución fase a fase y trazas didácticas. */
 export class CPU {
+  private history: { restore: () => void; memory: Map<number, number> }[] = [];
+  private recordingMemory: Map<number, number> | null = null;
+
+  get canStepBack(): boolean { return this.history.length > 0; }
+
+  /** Restaura el estado completo previo, incluidas las escrituras a RAM. */
+  stepBack(): boolean {
+    const entry = this.history.pop();
+    if (!entry) return false;
+    for (const [address, value] of entry.memory) this.memory[address] = value;
+    entry.restore();
+    return true;
+  }
+
+  private rememberMicro(): void {
+    const state = {
+      registerFile: this.registerFile.slice(), flagsValue: { ...this.flagsValue },
+      pcValue: this.pcValue, spValue: this.spValue, irValue: this.irValue,
+      marValue: this.marValue, mdrValue: this.mdrValue, phaseValue: this.phaseValue,
+      statusValue: this.statusValue, faultValue: this.faultValue,
+      instructionCountValue: this.instructionCountValue, session: this.session,
+      sequence: this.sequence, microIndex: this.microIndex, instructionPc: this.instructionPc,
+      decoded: this.decoded, control: this.control,
+      pendingRegWrite: this.pendingRegWrite, pendingPc: this.pendingPc,
+      pendingFlags: this.pendingFlags, haltRequested: this.haltRequested,
+      operands: { ...this.operands }, pendingMemory: this.pendingMemory,
+      memoryDestination: this.memoryDestination,
+    };
+    const memory = new Map<number, number>();
+    this.history.push({ restore: () => Object.assign(this, state), memory });
+    if (this.history.length > MICRO_HISTORY_LIMIT) this.history.shift();
+    this.recordingMemory = memory;
+  }
   private memory = new Uint8Array(MEM_SIZE);
   private registerFile = new Uint32Array(REGISTER_COUNT);
 
@@ -204,6 +238,8 @@ export class CPU {
 
   /** Repite el estado recién cargado del mismo programa. */
   reset(): void {
+    this.history = [];
+    this.recordingMemory = null;
     this.memory.fill(0);
 
     const wordCount = Math.min(this.programWords.length, MAX_CODE_WORDS);
@@ -263,6 +299,7 @@ export class CPU {
 
   /** Ejecuta una microoperación y emite únicamente las transferencias de ese reloj. */
   stepMicro(maxInstructions = MAX_DEFAULT_STEPS): MicroTrace {
+    if (this.statusValue === 'RUNNING') this.rememberMicro();
     const before = this.snapshot();
     const phase = this.phaseValue;
     const index = this.microIndex;
@@ -297,6 +334,7 @@ export class CPU {
       this.sequence += 1;
     }
 
+    this.recordingMemory = null;
     return {
       ...trace,
       micro,
@@ -1012,6 +1050,11 @@ export class CPU {
   }
 
   private writeWordRaw(address: number, value: number): void {
+    for (let i = 0; i < WORD_SIZE; i += 1) {
+      if (this.recordingMemory && !this.recordingMemory.has(address + i)) {
+        this.recordingMemory.set(address + i, this.memory[address + i]);
+      }
+    }
     const word = value >>> 0;
     this.memory[address] = word & 0xff;
     this.memory[address + 1] = (word >>> 8) & 0xff;

@@ -11,6 +11,14 @@ Lee este archivo y [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) antes de cambiar el 
 5. Mantén React 18, TypeScript estricto, Vite, Tailwind CSS y Vitest. Solicita aprobación antes de añadir dependencias. Usa español en la interfaz, los diagnósticos y la documentación.
 6. Limita el alcance a la fase solicitada. Ante una ambigüedad de arquitectura, consulta al usuario o deja un `TODO(pregunta)` localizado.
 
+## Desarrollo posterior al MVP
+
+- El objetivo es explorar el funcionamiento de la CPU desde el nivel arquitectónico hasta las puertas lógicas y los flip-flops. Conserva la ISA, la arquitectura, las funcionalidades y el trabajo existente. Evita refactorizaciones innecesarias y reutiliza componentes.
+- Separa el motor de CPU, la evaluación de circuitos, las animaciones y la interfaz. Usa datos reales del motor para representar la ejecución. Evalúa los circuitos digitales y verifica sus resultados contra el motor de CPU. Distingue el tiempo simulado de la duración de las animaciones.
+- Aísla por completo el modo laboratorio del estado de ejecución de la CPU y conserva una navegación jerárquica consistente.
+- Quedan fuera del alcance el pipeline, la caché, la FPU, el multinúcleo y la simulación de transistores.
+- En cada fase, revisa el repositorio y las dependencias de la fase, implementa el alcance autorizado, ejecuta las pruebas existentes y añade las necesarias. Verifica la compilación y documenta los archivos modificados, las decisiones técnicas, las comprobaciones manuales, los errores, las limitaciones y los pendientes. Actualiza [EDU32_PROGRESS.md](EDU32_PROGRESS.md) y espera la aprobación antes de iniciar otra fase.
+
 ## Verificación y ramas
 
 Ejecuta `npm run typecheck`, `npm test` y `npm run build` antes de cerrar cambios. Resume los resultados y usa commits descriptivos con el prefijo `fase-N:` para las fases del proyecto.

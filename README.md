@@ -1,66 +1,123 @@
-# EDU-32 · Simulador visual de CPU
+# EDU-32 · Simulador educativo de CPU
 
-EDU-32 es un simulador educativo de una CPU entera de 32 bits con una ISA propia inspirada en RISC. Permite relacionar el código ensamblador con el lenguaje máquina, seguir el ciclo de instrucción y observar cómo cambian los registros, las banderas y la memoria.
+EDU-32 es un simulador educativo de un procesador de 32 bits. Permite comprender cómo se ejecutan las instrucciones relacionando el código ensamblador con su codificación binaria, las transferencias de datos y las señales de control de cada componente.
 
-## ISA y microarquitectura
+## Acceso directo
 
-- 36 instrucciones de longitud fija en formatos R, I y J, con operaciones enteras, accesos de palabra, pila y saltos que consultan las banderas.
-- 16 registros generales, incluido R0 constante, y registros especiales PC, SP, IR, MAR y MDR, además de las banderas Z, N, C y V.
-- RAM unificada de 64 KiB, direccionada por byte, con palabras alineadas a cuatro bytes y orden *little-endian*.
-- Ciclo FETCH → DECODE → EXECUTE → WRITEBACK. La ALU y los multiplexores se muestran en el datapath. Los eventos de cada micropaso informan las transferencias de datos, direcciones y control.
+GitHub Pages: **https://daniel1058a.github.io/edu32-simulator/**
 
-## Funcionalidades
+El simulador funciona completamente en el navegador y no necesita un servidor backend.
 
-- Editor con ensamblador de dos pasadas, etiquetas, pseudoinstrucciones y diagnósticos por línea.
-- Ejecución continua con pausa, reinicio, avance por instrucción o micropaso y ajuste de velocidad.
-- Diagrama SVG con rutas activas y animación, memoria paginada e inspectores de decodificación, ALU y registros.
-- Factorial de 5 precargado. El modo de acumulador de 16 bits permanece disponible mediante `?modo=acumulador`.
+## Descarga y ejecución local
 
-## Capturas
+### 1. Requisitos previos
 
-**Búsqueda de una palabra.** En F2 se destacan las rutas de dirección, lectura y datos entre la CPU y la memoria.
+- Windows 10 u 11.
+- Node.js **20.19 o superior de la serie 20**, o **22.12 o superior**. Incluye `npm`.
+- Un navegador actualizado.
 
-![Diagrama de EDU-32 durante el micropaso F2](docs/capturas/datapath-fetch.png)
+Comprueba la instalación en PowerShell:
 
-**Factorial completado.** El banco de registros muestra R2 = 120 tras 25 instrucciones.
+```powershell
+node -v
+npm -v
+```
 
-![Resultado de la ejecución del factorial de cinco](docs/capturas/factorial-resultado.png)
+### 2. Descargar el proyecto
 
-## Arranque
+1. Abre el repositorio: https://github.com/daniel1058a/edu32-simulator
+2. Pulsa **Code** y elige **Download ZIP**.
+3. Descomprime el archivo en una carpeta, por ejemplo `Documentos\edu32-simulator`.
 
-Usa Node.js 20.19+ de la serie 20 o Node.js 22.12+ y npm.
+### 3. Abrir una terminal en la carpeta
 
-```sh
+Abre la carpeta descomprimida en el Explorador de Windows. Haz clic en la barra de direcciones, escribe `powershell` y pulsa **Enter**. La terminal debe abrirse dentro de la carpeta que contiene `package.json`.
+
+### 4. Instalar dependencias e iniciar el simulador
+
+```powershell
 npm ci
 npm run dev
 ```
 
-Abre la URL que imprime Vite. El factorial de 5 está cargado al iniciar.
+Abre en el navegador la dirección que muestra Vite:
 
-Para generar una compilación de producción ejecuta `npm run build`. Puedes examinar el resultado localmente con `npm run preview`.
+**http://localhost:5173/**
 
-## Demostración del factorial
+### 5. Detener el simulador
 
-1. Pulsa **Micropaso** cuatro veces para recorrer la lectura de la primera instrucción y ver cómo el PC avanza de `0x0000` a `0x0004`.
-2. Pulsa **Instrucción** para completar la instrucción en curso. Abre el decodificador, la ALU o el banco de registros desde el esquema para ver sus valores.
-3. Selecciona **8×** y pulsa **Ejecutar**. Al finalizar, el banco del diagrama muestra **R2 = 120** (`0x00000078`). El salto del bucle regresa a `0x0008` y el último salto va a `0x001C` para ejecutar HALT.
+Vuelve a la terminal y pulsa **Ctrl + C**. Si PowerShell pregunta si deseas finalizar el trabajo, responde `S` y pulsa **Enter**.
+
+### Alternativa con Git
+
+Si tienes Git instalado:
+
+```powershell
+git clone https://github.com/daniel1058a/edu32-simulator.git
+cd edu32-simulator
+npm ci
+npm run dev
+```
+
+## Guía rápida para la exposición
+
+El ejemplo de suma se carga al iniciar:
+
+```asm
+.text
+    LI R1, 5
+    LI R2, 3
+    ADD R3, R1, R2
+    HALT
+```
+
+Si modificas el editor, pulsa **Ensamblar** para cargar el programa en RAM. El estado inicial del ejemplo ya está preparado; para practicar desde cero pulsa **Reiniciar**.
+
+1. Pulsa **Instrucción** dos veces y espera a que termine cada animación. Se ejecutan `LI R1, 5` y `LI R2, 3`.
+2. Comprueba el estado anterior a la suma: **PC = 0x0008**, **R1 = 5**, **R2 = 3**, **R3 = 0**.
+3. Pulsa **Micropaso** ocho veces para recorrer `F1`, `F2`, `F3`, `F4`, `D1`, `D2`, `E1` y `W1`.
+4. Observa la codificación `0x08C48000`, las transferencias activas y los cambios de estado en el panel inferior.
+5. Al terminar `W1`, el resultado esperado es **R3 = 8**.
+
+### Distribución de la exposición
+
+| Integrante | Parte | Micropasos |
+|---|---|---|
+| 1 | Ensamblado, codificación y carga en memoria | Preparación |
+| 2 | Fetch | F1–F4 |
+| 3 | Decode | D1–D2 |
+| 4 | Execute | E1 |
+| 5 | Write Back y finalización | W1 y HALT |
+
+### Controles disponibles
+
+- **Ejecutar / Pausar:** ejecución continua o pausada.
+- **Instrucción:** avanza hasta completar la instrucción actual.
+- **Micropaso:** avanza una microoperación.
+- **Anterior:** retrocede un micropaso y restaura registros, memoria, banderas y estado interno.
+- **Reiniciar:** vuelve al estado inicial del programa cargado.
+- **Velocidad de animación:** selecciona `0.125×`, `0.25×`, `0.5×` o `1×`.
+- **Mostrar valores en las conexiones:** añade hex y binario sobre las rutas activas.
+- **Pausar al explorar:** detiene la ejecución al abrir un componente.
+- **Inspección:** pulsa PC, RAM, IR, unidad de control, banco de registros o ALU para ver su detalle funcional. Pulsa **Escape** o **Datapath** para volver.
+
+El botón **Factorial** conserva el ejemplo histórico: al ejecutarlo completo, R2 termina en **120** después de 25 instrucciones.
 
 ## Tecnologías
 
-React 18 para la interfaz, TypeScript estricto para el motor y los componentes, Vite para desarrollo y compilación, SVG y CSS para la visualización, Tailwind CSS en la configuración de estilos y Vitest para las pruebas.
+React 18, TypeScript estricto, Vite, SVG y CSS, Tailwind CSS y Vitest.
 
-## Documentación y pruebas
+## Verificación
 
-- [Informe técnico y académico del MVP en Markdown](docs/MVP.md)
-- [Informe académico en Word](docs/EDU32_Documentacion_MVP.docx)
-- [ISA y programa de referencia](docs/ISA.md)
-- [Microarquitectura y contrato de eventos](docs/MICROARCHITECTURE.md)
-- [Controles, buses e inspectores](docs/VISUALIZATION.md)
-- [Contexto del proyecto y decisiones de desarrollo](PROJECT_CONTEXT.md)
-- [Roadmap posterior al MVP](docs/ROADMAP.md)
-
-```sh
+```powershell
 npm run typecheck
 npm test
 npm run build
 ```
+
+## Documentación
+
+- [ISA y programa de referencia](docs/ISA.md)
+- [Microarquitectura y contrato de eventos](docs/MICROARCHITECTURE.md)
+- [Controles, buses e inspectores](docs/VISUALIZATION.md)
+- [Informe del MVP](docs/MVP.md)
