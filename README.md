@@ -71,7 +71,7 @@ El ejemplo de suma se carga al iniciar:
     HALT
 ```
 
-Si modificas el editor, pulsa **Ensamblar** para cargar el programa en RAM. El estado inicial del ejemplo ya está preparado; para practicar desde cero pulsa **Reiniciar**.
+Si modificas el editor, pulsa **Ensamblar** para cargar el programa en RAM. Al abrir el simulador, la CPU está al inicio del programa; **Reiniciar** vuelve a ese estado inicial.
 
 1. Pulsa **Instrucción** dos veces y espera a que termine cada animación. Se ejecutan `LI R1, 5` y `LI R2, 3`.
 2. Comprueba el estado anterior a la suma: **PC = 0x0008**, **R1 = 5**, **R2 = 3**, **R3 = 0**.
@@ -120,4 +120,4 @@ npm run build
 - [ISA y programa de referencia](docs/ISA.md)
 - [Microarquitectura y contrato de eventos](docs/MICROARCHITECTURE.md)
 - [Controles, buses e inspectores](docs/VISUALIZATION.md)
-- [Informe del MVP](docs/MVP.md)
+- [Documento académico del MVP](docs/EDU32_Documentacion_MVP.docx)
